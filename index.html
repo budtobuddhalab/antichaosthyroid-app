@@ -279,8 +279,9 @@
   }
   .map-text-item:hover .map-text-ctrl, .map-text-item.editing .map-text-ctrl { display: inline-flex; }
   .map-text-handle {
-    cursor: move; font-size: 11px; color: var(--muted); padding: 0 3px; user-select: none; font-weight: 700;
+    cursor: move; font-size: 11px; color: var(--muted); padding: 0 3px; user-select: none; font-weight: 700; touch-action: none;
   }
+
   .map-text-del {
     border: none; background: transparent; color: var(--danger); font-size: 14px; font-weight: 700;
     cursor: pointer; padding: 0 3px; line-height: 1;
@@ -1967,7 +1968,7 @@
         </div>
       </div>
       <div class="map-toolbar">
-        <button type="button" class="tool-pill ${mapDrawEnabled ? 'active' : ''}" id="toggleDrawModeBtn">${mapDrawEnabled ? 'Рисуем' : 'Не рисуем'}</button>
+        <button type="button" class="tool-pill ${mapDrawEnabled ? 'active' : ''}" id="toggleDrawModeBtn" style="${mapDrawEnabled ? 'background:var(--green-soft);border-color:var(--green);color:var(--green);' : 'background:var(--danger-soft);border-color:#f3c6c6;color:var(--danger);'}">${mapDrawEnabled ? 'Go' : 'Stop'}</button>
         <span class="tool-sep"></span>
         <button type="button" class="tool-pill ${mapTool === 'text' ? 'active' : ''}" id="toolTextBtn"><b>Аа</b> Текст</button>
 
@@ -1983,14 +1984,16 @@
         }
       </div>
       <div class="map-hint-bar">
-        ${mapTool === 'text'
-          ? 'Режим «Аа Текст»: нажмите в любое место поля, чтобы сразу написать надпись поверх холста.'
-          : mapTool === 'eraser'
-            ? 'Режим «Ластик»: проведите по линиям маркера, чтобы стереть их.'
-            : 'Режим «Маркер»: рисуйте прямо на поле или переключитесь на «Аа Текст» для надписей.'}
+        ${!mapDrawEnabled
+          ? 'Режим «Stop»: поле заблокировано — экран можно свободно двигать пальцем. Нажмите «Go», чтобы рисовать или писать текст.'
+          : mapTool === 'text'
+            ? 'Режим «Go — Аа Текст»: нажмите в любое место поля, чтобы написать надпись поверх холста.'
+            : mapTool === 'eraser'
+              ? 'Режим «Go — Ластик»: проведите по линиям маркера, чтобы стереть их.'
+              : 'Режим «Go — Маркер»: рисуйте прямо на поле или выберите «Аа Текст» для надписей.'}
       </div>
       <div class="map-canvas-wrap" id="mapCanvasWrap">
-        <div class="map-stage ${mapTool === 'text' ? 'text-cursor' : ''}" id="mapStage">
+        <div class="map-stage ${mapDrawEnabled && mapTool === 'text' ? 'text-cursor' : ''}" id="mapStage">
           <canvas id="mapDrawCanvas" class="${mapDrawEnabled && mapTool !== 'text' ? 'draw-active' : ''}" width="1200" height="800"></canvas>
 
         </div>
@@ -2022,6 +2025,7 @@
 
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (!mapDrawEnabled) return;
       const pt = getCanvasCoords(e);
 
       /* Клик в режиме «Аа Текст» создаёт прозрачную текстовую надпись прямо в точке клика */
@@ -2055,7 +2059,6 @@
         return;
       }
 
-      if (!mapDrawEnabled) return;
       isDrawing = true;
       canvas.setPointerCapture(e.pointerId);
 
@@ -2095,15 +2098,15 @@
 
     document.getElementById('toggleDrawModeBtn').onclick = () => {
       mapDrawEnabled = !mapDrawEnabled;
-      if (mapDrawEnabled && mapTool === 'text') mapTool = 'draw';
       activeMapTextId = null;
       renderMapView(container, tabObj);
     };
     document.getElementById('toolTextBtn').onclick = () => { mapTool = 'text'; renderMapView(container, tabObj); };
 
-    document.getElementById('toolDrawBtn').onclick = () => { mapTool = 'draw'; mapDrawEnabled = true; activeMapTextId = null; renderMapView(container, tabObj); };
+    document.getElementById('toolDrawBtn').onclick = () => { mapTool = 'draw'; activeMapTextId = null; renderMapView(container, tabObj); };
 
-    document.getElementById('toolEraserBtn').onclick = () => { mapTool = 'eraser'; mapDrawEnabled = true; activeMapTextId = null; renderMapView(container, tabObj); };
+    document.getElementById('toolEraserBtn').onclick = () => { mapTool = 'eraser'; activeMapTextId = null; renderMapView(container, tabObj); };
+
 
 
     container.querySelectorAll('.color-dot-btn').forEach(btn => {
