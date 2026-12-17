@@ -2427,11 +2427,9 @@
     const g1 = document.getElementById('cmpGutter1');
     const c2 = document.getElementById('cmpText2');
     const g2 = document.getElementById('cmpGutter2');
-      if (c2) c2.style.display = '';
-    }
-
 
     function syncGutter(textareaEl, gutterEl) {
+
 
       if (!textareaEl || !gutterEl) return;
       const cnt = Math.max(1, textareaEl.value.split(/\r?\n/).length);
