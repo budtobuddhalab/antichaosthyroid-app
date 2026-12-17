@@ -222,13 +222,20 @@
   .tool-sep { width: 1px; height: 20px; background: #dce0ec; margin: 0 2px; }
   .map-hint-bar { font-size: 12px; color: var(--muted); padding: 0 2px; }
   .map-canvas-wrap {
-    position: relative; flex: 1; min-height: 480px; background: #fcfdff;
+    position: relative; flex: 1; min-height: 440px; max-width: 100%; background: #fcfdff;
     background-image: radial-gradient(#d7dce8 1px, transparent 1px); background-size: 18px 18px;
     border: 1px solid var(--border); border-radius: 14px; overflow: auto;
   }
   .map-stage { position: relative; width: 1200px; height: 800px; }
   .map-stage.text-cursor { cursor: text; }
-  #mapDrawCanvas { position: absolute; inset: 0; width: 1200px; height: 800px; touch-action: none; }
+  #mapDrawCanvas { position: absolute; inset: 0; width: 1200px; height: 800px; touch-action: auto; }
+  #mapDrawCanvas.draw-active { touch-action: none; cursor: crosshair; }
+  @media (max-width: 820px) {
+    .map-canvas-wrap { min-height: 360px; max-height: 62vh; }
+    .map-toolbar { gap: 5px; padding: 6px; }
+    .tool-pill { padding: 4px 7px; font-size: 12px; }
+  }
+
 
   /* Прозрачная текстовая надпись поверх поля (как «Аа Текст» в Яндекс.Скриншотах) */
   .map-text-item {
@@ -266,12 +273,45 @@
     cursor: pointer; padding: 0 3px; line-height: 1;
   }
 
-  /* Обычная сетка карточек (Файлы / Save) */
+  /* Плитки файлов в стиле обычной папки */
+  .folder-grid {
+    position: relative; flex: 1; min-height: 420px; background: #fafbfe; border: 1px dashed #d8ddeb;
+    border-radius: 14px; overflow: auto; padding: 12px; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; align-content: start;
+  }
+  .file-tile {
+    background: #fff; border: 1px solid var(--border); border-radius: 13px; padding: 10px;
+    box-shadow: 0 2px 6px rgba(20, 25, 45, 0.04); display: flex; flex-direction: column;
+    align-items: center; text-align: center; gap: 6px; position: relative; cursor: pointer;
+    transition: 0.15s ease; user-select: none;
+  }
+  .file-tile:hover { border-color: var(--primary); transform: translateY(-1px); }
+  .file-tile-del {
+    position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 7px;
+    border: 1px solid #f4d2d2; background: #fff6f6; color: var(--danger); font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; line-height: 1;
+  }
+  .file-tile-icon {
+    width: 48px; height: 54px; border-radius: 10px; display: flex; align-items: center;
+    justify-content: center; font-size: 11.5px; font-weight: 800; letter-spacing: 0.4px;
+    margin-top: 4px; border: 1px solid rgba(0, 0, 0, 0.06);
+  }
+  .file-tile-name {
+    font-size: 13px; font-weight: 700; color: var(--text); width: 100%;
+    overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical; word-break: break-word; min-height: 36px;
+  }
+  .file-tile-meta { font-size: 11.5px; color: var(--muted); }
+  .file-tile-actions { display: flex; gap: 5px; width: 100%; margin-top: 2px; }
+  .file-tile-actions .btn { flex: 1; padding: 4px 6px; font-size: 11.5px; }
+
+  /* Сетка карточек сейфа Save */
   .board-area {
     position: relative; flex: 1; min-height: 420px; background: #fafbfe; border: 1px dashed #d8ddeb;
     border-radius: 14px; overflow: auto; padding: 12px; display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; align-content: start;
   }
+
   .pin-card {
     background: #fff; border: 1px solid var(--border); border-radius: 13px; padding: 10px 12px;
     box-shadow: 0 2px 6px rgba(20, 25, 45, 0.04); display: flex; flex-direction: column; gap: 6px;
@@ -293,18 +333,17 @@
   .save-note-inp:focus { border-color: var(--primary); background: #fff; }
 
 
-  .editor-area {
-    width: 100%; flex: 1; min-height: 360px; border: 1px solid var(--border); border-radius: 13px;
-    padding: 12px; font-size: 14.5px; line-height: 1.55; font-family: inherit; resize: vertical; outline: none;
-  }
-  .editor-area:focus { border-color: var(--primary); }
-  .editor-compare-wrap { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; background: #f8f9fc; }
-  .editor-compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .editor-compare-wrap { display: flex; flex-direction: column; flex: 1; gap: 10px; border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; background: #f8f9fc; }
+  .editor-compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; }
+  .editor-compare-grid.single-pane { grid-template-columns: 1fr; }
+
   .editor-file-box { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; background: #fff; min-width: 0; }
   .editor-file-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
   .editor-file-lbl { font-size: 12px; font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .editor-numbered-wrap { display: flex; border: 1px solid var(--border); border-radius: 10px; background: #fff; overflow: hidden; height: 185px; }
+  .editor-numbered-wrap { display: flex; flex: 1; border: 1px solid var(--border); border-radius: 10px; background: #fff; overflow: hidden; min-height: 340px; }
+  .editor-compare-grid:not(.single-pane) .editor-numbered-wrap { min-height: 240px; }
   .editor-numbered-wrap:focus-within { border-color: var(--primary); }
+
   .editor-gutter { width: 38px; padding: 8px 4px; background: #f3f5fa; border-right: 1px solid var(--border); color: #8c93a6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; text-align: right; user-select: none; overflow: hidden; flex-shrink: 0; }
   .editor-sub-area { width: 100%; height: 100%; border: none; padding: 8px 9px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.45; resize: none; outline: none; background: transparent; white-space: pre; overflow: auto; }
   .cmp-controls-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -379,8 +418,9 @@
     .main-card { min-height: 78vh; }
     .chat-feed { max-height: 52vh; min-height: 220px; }
     .composer-input { min-height: 92px; font-size: 16px; }
-    .pass-input, .search-input, .editor-area, .pin-text, .pin-title, .modal-input { font-size: 16px; }
+    .pass-input, .search-input, .editor-sub-area, .pin-text, .pin-title, .modal-input { font-size: 16px; }
     .mobile-top-jump { display: inline-flex; }
+
   }
 </style>
 </head>
@@ -434,10 +474,16 @@
       </button>
     </div>
     <div id="cloudModalMsg" style="font-size:13px; color:#b53838; display:none;"></div>
+    <div id="logoutAllRow" style="display:none; padding-top:6px; border-top:1px solid var(--border); flex-direction:column; gap:6px;">
+      <button type="button" class="btn btn-sm" id="changeCloudPassBtn" style="width:100%;">Сменить пароль облака</button>
+      <button type="button" class="btn btn-danger-outline btn-sm" id="logoutAllDevicesBtn" style="width:100%;">Выйти со всех устройств</button>
+    </div>
+
     <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
       <button type="button" class="btn" id="closeCloudModalBtn">Закрыть</button>
       <button type="button" class="btn btn-primary" id="saveCloudTokenBtn">Сохранить</button>
     </div>
+
   </div>
 </div>
 
@@ -450,9 +496,41 @@
   </div>
 </div>
 
+<div class="modal-backdrop" id="changePassModal">
+  <div class="modal-box">
+    <h3 class="modal-title">Смена пароля шифрования облака</h3>
+    <p class="modal-hint">Введите текущий пароль и новый пароль. База данных и все загруженные файлы в облаке будут автоматически перешифрованы.</p>
+    <div class="pass-row">
+      <input type="password" id="oldCloudPassInput" class="pass-input" placeholder="Текущий пароль..." autocomplete="off">
+      <button type="button" class="eye-btn" id="toggleOldPassEye" title="Показать/скрыть">
+        <svg id="oldPassEyeSvg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div class="pass-row">
+      <input type="password" id="newCloudPassInput" class="pass-input" placeholder="Новый пароль..." autocomplete="off">
+      <button type="button" class="eye-btn" id="toggleNewPassEye" title="Показать/скрыть">
+        <svg id="newPassEyeSvg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div class="pass-row">
+      <input type="password" id="newCloudPassConfirmInput" class="pass-input" placeholder="Повторите новый пароль..." autocomplete="off">
+      <button type="button" class="eye-btn" id="toggleNewPassConfirmEye" title="Показать/скрыть">
+        <svg id="newPassConfirmEyeSvg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div id="changePassMsg" style="font-size:13px; color:#b53838; display:none;"></div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+      <button type="button" class="btn" id="cancelChangePassBtn">Отмена</button>
+      <button type="button" class="btn btn-primary" id="confirmChangePassBtn">Сменить пароль</button>
+    </div>
+  </div>
+</div>
+
+
 <input type="file" id="editorFileInput" accept=".txt,.md,.html,.htm,.doc,.docx,.pdf,text/plain,text/html,application/pdf" style="display:none">
 
-<input type="file" id="vaultFileInput" accept=".txt,.md,.html,.htm,.doc,.docx,.pdf,text/plain,text/html,application/pdf" style="display:none">
+<input type="file" id="vaultFileInput" multiple style="display:none">
+
 
 
 <script>
@@ -461,8 +539,10 @@
   const TOKEN_KEY = 'hub_antichaos_gh_token';
   const REPO_KEY = 'hub_antichaos_gh_repo';
   const CLOUD_PASS_KEY = 'hub_antichaos_cloud_pass';
+  const SESSION_EPOCH_KEY = 'hub_antichaos_session_epoch';
   const DEFAULT_REPO_NAME = 'antichaosthyroid-cloud';
   const CLOUD_STATE_PATH = 'vault/state.enc';
+
 
 
   const BASE_TABS = [
@@ -483,6 +563,8 @@
   let cloudPass = '';
   let cloudStateSha = '';
   let cloudConnected = false;
+  let localSessionEpoch = 0;
+
 
   let initialRemotePulled = false;
   let syncInProgress = false;
@@ -496,16 +578,15 @@
 
 
   /* Инструменты Карты: 'draw' (Маркер) | 'text' (Аа Текст) | 'eraser' (Ластик) */
+  let mapDrawEnabled = false;
   let mapTool = 'draw';
   let mapBrushColor = '#1f2329';
   let mapBrushSize = 4;
   let mapFontSize = 18;
   let activeMapTextId = null;
+
   let editorCompareOpen = false;
-  let editorFile1Name = 'Файл 1';
-  let editorFile1Text = '';
-  let editorFile2Name = 'Файл 2';
-  let editorFile2Text = '';
+
 
   function runOfflineGrammarCheck(text) {
     const issues = [];
@@ -595,12 +676,18 @@
     filesNodes: [],
     archiveItems: [],
     editorText: '',
+    editorFile1Name: 'Файл 1',
+    editorText2: '',
+    editorFile2Name: 'Файл 2',
     editorUpdatedAt: 0,
     saveCipher: null,
+
     saveVerifier: null,
     saveUpdatedAt: 0,
+    sessionEpoch: 0,
     updatedAt: 0
   };
+
 
   function copyTextSafe(text) {
     const str = String(text || '');
@@ -720,6 +807,21 @@
       } catch (e) { resolve(''); }
     });
   }
+  function idbDel(k) {
+    return new Promise(resolve => {
+      try {
+        const req = indexedDB.open('HubAntichaosAuthDB', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('kv');
+        req.onsuccess = () => {
+          const tx = req.result.transaction('kv', 'readwrite');
+          tx.objectStore('kv').delete(k);
+          tx.oncomplete = () => resolve(); tx.onerror = () => resolve();
+        };
+        req.onerror = () => resolve();
+      } catch (e) { resolve(); }
+    });
+  }
+
 
   async function loadCloudConfigEverywhere() {
     let t = ''; try { t = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
@@ -728,11 +830,22 @@
     if (!r) { r = await idbGet(REPO_KEY); if (r) try { localStorage.setItem(REPO_KEY, r); } catch (e) {} }
     let p = ''; try { p = localStorage.getItem(CLOUD_PASS_KEY) || ''; } catch (e) {}
     if (!p) { p = await idbGet(CLOUD_PASS_KEY); if (p) try { localStorage.setItem(CLOUD_PASS_KEY, p); } catch (e) {} }
+    let ep = ''; try { ep = localStorage.getItem(SESSION_EPOCH_KEY) || ''; } catch (e) {}
+    if (!ep) { ep = await idbGet(SESSION_EPOCH_KEY); if (ep) try { localStorage.setItem(SESSION_EPOCH_KEY, String(ep)); } catch (e) {} }
     ghToken = (t || '').trim();
     ghRepo = (r || DEFAULT_REPO_NAME).trim();
     cloudPass = (p || '').trim();
+    localSessionEpoch = Number(ep || 0);
     ghOwner = '';
     cloudStateSha = '';
+  }
+  async function saveSessionEpochEverywhere(epochVal) {
+    localSessionEpoch = Number(epochVal || 0);
+    try {
+      if (localSessionEpoch > 0) localStorage.setItem(SESSION_EPOCH_KEY, String(localSessionEpoch));
+      else localStorage.removeItem(SESSION_EPOCH_KEY);
+    } catch (e) {}
+    await idbSet(SESSION_EPOCH_KEY, localSessionEpoch > 0 ? String(localSessionEpoch) : '');
   }
   async function saveCloudConfigEverywhere(newToken, newRepo, newPass) {
     ghToken = (newToken || '').trim();
@@ -750,6 +863,7 @@
     await idbSet(CLOUD_PASS_KEY, cloudPass);
   }
 
+
   function loadLocalState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -761,20 +875,11 @@
     normalizeState(state);
   }
   function saveLocalState() {
-    idbSet('hub_files_nodes_v1', state.filesNodes || []);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      try {
-        const slim = Object.assign({}, state, {
-          filesNodes: (state.filesNodes || []).map(f => ({
-            id: f.id, title: f.title, text: (f.text || '').slice(0, 4000), updatedAt: f.updatedAt, inIdb: true
-          }))
-        });
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
-      } catch (e2) {}
-    }
+    } catch (e) {}
   }
+
 
 
   function markDeletedId(id, ts = nowSynced()) {
@@ -805,9 +910,15 @@
     if (!Array.isArray(st.filesNodes)) st.filesNodes = [];
     if (!Array.isArray(st.archiveItems)) st.archiveItems = [];
     if (typeof st.editorText !== 'string') st.editorText = '';
+    if (typeof st.editorFile1Name !== 'string' || !st.editorFile1Name.trim()) st.editorFile1Name = 'Файл 1';
+    if (typeof st.editorText2 !== 'string') st.editorText2 = '';
+    if (typeof st.editorFile2Name !== 'string' || !st.editorFile2Name.trim()) st.editorFile2Name = 'Файл 2';
     st.editorUpdatedAt = Number(st.editorUpdatedAt || 0);
+
     st.saveUpdatedAt = Number(st.saveUpdatedAt || 0);
+    st.sessionEpoch = Number(st.sessionEpoch || 0);
     st.updatedAt = Number(st.updatedAt || 0);
+
 
     const legacyArch = st.messages.filter(m => m && m.tab === 'arch');
     if (legacyArch.length > 0) {
@@ -834,7 +945,8 @@
   }
 
   function sendToArchive({ kind, origId, sourceTabId = '', sourceLabel = '', data }) {
-    const now = Date.now();
+    if (origId && state.archiveItems.some(a => a && a.origId === origId)) return;
+    const now = nowSynced();
     const arcId = 'arc_' + now + '_' + Math.random().toString(36).slice(2, 6);
     state.archiveItems.unshift({
       id: arcId, origId: origId || arcId, kind, sourceTabId, sourceLabel,
@@ -842,48 +954,6 @@
     });
   }
 
-  function restoreFromArchive(arcId) {
-    const entry = state.archiveItems.find(x => x.id === arcId);
-    if (!entry) return;
-    const now = Date.now();
-    if (entry.kind === 'message') {
-      const msg = Object.assign({}, entry.data, { updatedAt: now });
-      if (!getAllTabs().some(t => t.id === msg.tab && t.type === 'chat')) msg.tab = 'main';
-      state.deletedIds = state.deletedIds.filter(id => id !== msg.id);
-      if (!state.messages.some(m => m.id === msg.id)) {
-        state.messages.push(msg);
-        state.messages.sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0));
-      }
-    } else if (entry.kind === 'map') {
-      const node = Object.assign({}, entry.data, { updatedAt: now });
-      state.deletedIds = state.deletedIds.filter(id => id !== node.id);
-      if (!state.mapNodes.some(n => n.id === node.id)) state.mapNodes.push(node);
-    } else if (entry.kind === 'file') {
-      const fNode = Object.assign({}, entry.data, { updatedAt: now });
-      state.deletedIds = state.deletedIds.filter(id => id !== fNode.id);
-      if (!state.filesNodes.some(n => n.id === fNode.id)) state.filesNodes.push(fNode);
-    } else if (entry.kind === 'editor') {
-      const txt = String((entry.data && entry.data.text) || '');
-      state.editorText = state.editorText.trim() ? state.editorText.trim() + '\n\n' + txt : txt;
-      state.editorUpdatedAt = now;
-    } else if (entry.kind === 'tab') {
-      const tabData = entry.data && entry.data.tab;
-      const tabMsgs = (entry.data && entry.data.messages) || [];
-      if (tabData && !getAllTabs().some(t => t.id === tabData.id)) {
-        state.customTabs.push(Object.assign({ cls: 'tab-c-custom', type: 'chat' }, tabData));
-      }
-      tabMsgs.forEach(m => {
-        const rm = Object.assign({}, m, { tab: tabData ? tabData.id : 'main', updatedAt: now });
-        state.deletedIds = state.deletedIds.filter(id => id !== rm.id);
-        if (!state.messages.some(x => x.id === rm.id)) state.messages.push(rm);
-      });
-      state.messages.sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0));
-    }
-    markDeletedId(entry.id);
-
-    state.archiveItems = state.archiveItems.filter(x => x.id !== arcId);
-    commitChange(); renderTabs(); renderActiveView(true);
-  }
 
   function mergeStates(localSt, remoteSt) {
     normalizeState(localSt); normalizeState(remoteSt);
@@ -892,16 +962,13 @@
     allDelKeys.forEach(id => {
       mergedDelLog[id] = Math.max(Number(localSt.deletedLog[id] || 0), Number(remoteSt.deletedLog[id] || 0));
     });
-    const isDeletedAt = (id, itemTs) => {
-      const dTs = Number(mergedDelLog[id] || 0);
-      return dTs > 0 && dTs >= Number(itemTs || 0);
-    };
+    const isDeletedItem = (id) => Boolean(id && Number(mergedDelLog[id] || 0) > 0);
 
     const msgMap = new Map();
     [...remoteSt.messages, ...localSt.messages].forEach(m => {
       if (!m || !m.id) return;
+      if (isDeletedItem(m.id) || (m.tab && isDeletedItem(m.tab))) return;
       const mTs = Number(m.updatedAt || m.ts || 0);
-      if (isDeletedAt(m.id, mTs)) return;
       const prev = msgMap.get(m.id);
       if (!prev || mTs >= Number(prev.updatedAt || prev.ts || 0)) msgMap.set(m.id, m);
     });
@@ -909,16 +976,21 @@
     const tabMap = new Map();
     [...remoteSt.customTabs, ...localSt.customTabs].forEach(t => {
       if (!t || !t.id || BASE_TABS.some(b => b.id === t.id)) return;
-      if (isDeletedAt(t.id, Number(t.updatedAt || 0))) return;
+      if (isDeletedItem(t.id)) return;
       tabMap.set(t.id, Object.assign({ cls: 'tab-c-custom', type: 'chat' }, t));
     });
 
-    function mergeNodes(a, b) {
+    function mergeNodes(a, b, isArchiveList = false) {
       const map = new Map();
+      const seenOrig = new Set();
       [...a, ...b].forEach(n => {
         if (!n || !n.id) return;
+        if (isDeletedItem(n.id)) return;
+        if (isArchiveList && n.origId) {
+          if (seenOrig.has(n.origId)) return;
+          seenOrig.add(n.origId);
+        }
         const nTs = Number(n.updatedAt || n.deletedAt || 0);
-        if (isDeletedAt(n.id, nTs)) return;
         const prev = map.get(n.id);
         if (!prev || nTs >= Number(prev.updatedAt || prev.deletedAt || 0)) map.set(n.id, n);
       });
@@ -926,6 +998,7 @@
     }
 
     const keptDelIds = Object.keys(mergedDelLog)
+
       .sort((a, b) => Number(mergedDelLog[a] || 0) - Number(mergedDelLog[b] || 0))
       .slice(-500);
     const trimmedDelLog = {};
@@ -935,8 +1008,9 @@
     const localHasSave = Boolean(localSt.saveCipher || localSt.saveVerifier);
     const remoteHasSave = Boolean(remoteSt.saveCipher || remoteSt.saveVerifier);
     let useLocalSave = localSt.saveUpdatedAt >= remoteSt.saveUpdatedAt;
-    if (localHasSave && !remoteHasSave && remoteSt.saveUpdatedAt === 0) useLocalSave = true;
-    else if (!localHasSave && remoteHasSave && localSt.saveUpdatedAt === 0) useLocalSave = false;
+    if (localHasSave && !remoteHasSave) useLocalSave = true;
+    else if (!localHasSave && remoteHasSave) useLocalSave = false;
+
 
     const useLocalMapDraw = localSt.mapDrawingUpdatedAt >= remoteSt.mapDrawingUpdatedAt;
 
@@ -949,15 +1023,59 @@
       mapDrawing: useLocalMapDraw ? localSt.mapDrawing : remoteSt.mapDrawing,
       mapDrawingUpdatedAt: Math.max(localSt.mapDrawingUpdatedAt, remoteSt.mapDrawingUpdatedAt),
       filesNodes: mergeNodes(remoteSt.filesNodes, localSt.filesNodes),
-      archiveItems: mergeNodes(remoteSt.archiveItems, localSt.archiveItems).sort((a, b) => Number(b.deletedAt || 0) - Number(a.deletedAt || 0)),
+      archiveItems: mergeNodes(remoteSt.archiveItems, localSt.archiveItems, true).sort((a, b) => Number(b.deletedAt || 0) - Number(a.deletedAt || 0)),
       editorText: useLocalEditor ? localSt.editorText : remoteSt.editorText,
+
+      editorFile1Name: useLocalEditor ? localSt.editorFile1Name : remoteSt.editorFile1Name,
+      editorText2: useLocalEditor ? localSt.editorText2 : remoteSt.editorText2,
+      editorFile2Name: useLocalEditor ? localSt.editorFile2Name : remoteSt.editorFile2Name,
       editorUpdatedAt: Math.max(localSt.editorUpdatedAt, remoteSt.editorUpdatedAt),
+
       saveCipher: useLocalSave ? localSt.saveCipher : remoteSt.saveCipher,
       saveVerifier: useLocalSave ? localSt.saveVerifier : remoteSt.saveVerifier,
       saveUpdatedAt: Math.max(localSt.saveUpdatedAt, remoteSt.saveUpdatedAt),
+      sessionEpoch: Math.max(Number(localSt.sessionEpoch || 0), Number(remoteSt.sessionEpoch || 0)),
       updatedAt: Math.max(localSt.updatedAt, remoteSt.updatedAt)
     };
   }
+
+  async function performRemoteForcedLogout() {
+    if (pushDebounceTimer) { clearTimeout(pushDebounceTimer); pushDebounceTimer = null; }
+    for (const f of (state.filesNodes || [])) {
+      if (f && f.id) await idbDel('vault_blob_' + f.id);
+    }
+    await saveCloudConfigEverywhere('', DEFAULT_REPO_NAME, '');
+    await saveSessionEpochEverywhere(0);
+    cloudConnected = false;
+    initialRemotePulled = false;
+    saveUnlocked = false;
+    saveSessionPass = '';
+    saveNodesCache = [];
+    editingMsgId = null;
+    activeMapTextId = null;
+    searchQuery = '';
+    activeTab = 'main';
+    state = {
+      messages: [], deletedIds: [], deletedLog: {}, customTabs: [],
+      mapNodes: [], mapDrawing: '', mapDrawingUpdatedAt: 0,
+      filesNodes: [], archiveItems: [],
+      editorText: '', editorFile1Name: 'Файл 1', editorText2: '', editorFile2Name: 'Файл 2', editorUpdatedAt: 0,
+      saveCipher: null, saveVerifier: null, saveUpdatedAt: 0,
+      sessionEpoch: 0, updatedAt: 0
+    };
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    const sInp = document.getElementById('searchInput');
+    if (sInp) sInp.value = '';
+    const sClr = document.getElementById('searchClearBtn');
+    if (sClr) sClr.classList.remove('visible');
+    const cModal = document.getElementById('cloudModal');
+    if (cModal) cModal.classList.remove('open');
+    setCloudBadge('local', 'Локальный режим');
+    renderTabs();
+    renderActiveView();
+    await uiAlert('Сеанс на этом устройстве завершён командой «Выйти со всех устройств». Локальные данные очищены.', 'Выход выполнен');
+  }
+
 
   function setCloudBadge(mode, text) {
     const badge = document.getElementById('cloudBadge');
@@ -1108,6 +1226,163 @@
     if (saved && saved.content && saved.content.sha) cloudStateSha = saved.content.sha;
   }
 
+  function arrayBufToBase64Fast(buf) {
+    const bytes = new Uint8Array(buf);
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += 32768) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)));
+    }
+    return btoa(chunks.join(''));
+  }
+
+  async function encryptBufferAes(pass, arrayBuf) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveAesKey(pass, salt.buffer, 150000);
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, arrayBuf);
+    return JSON.stringify({
+      v: 1,
+      alg: 'AES-GCM-256',
+      s: bufToB64(salt.buffer),
+      iv: bufToB64(iv.buffer),
+      c: arrayBufToBase64Fast(ct)
+    });
+  }
+
+  async function decryptBufferAes(pass, packedJson) {
+    const obj = typeof packedJson === 'string' ? JSON.parse(packedJson) : packedJson;
+    if (!obj || !obj.s || !obj.iv || !obj.c) throw new Error('INVALID_CIPHER');
+    const saltBuf = b64ToBuf(obj.s);
+    const ivBuf = new Uint8Array(b64ToBuf(obj.iv));
+    const cBuf = b64ToBuf(obj.c);
+    const key = await deriveAesKey(pass, saltBuf, 150000);
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBuf }, key, cBuf);
+  }
+
+  async function uploadEncryptedFileToCloud(fileId, arrayBuf) {
+    if (!ghToken || !cloudPass) return false;
+    const repoPath = await resolveRepoFullPath();
+    const packed = await encryptBufferAes(cloudPass, arrayBuf);
+    const filePath = 'vault/files/' + fileId + '.enc';
+    const url = GH_API_BASE + '/repos/' + repoPath + '/contents/' + filePath;
+    let existingSha = '';
+    const checkRes = await ghFetch(url + '?t=' + Date.now());
+    if (checkRes.ok) {
+      const cur = await checkRes.json();
+      existingSha = cur.sha || '';
+    }
+    const bodyObj = { message: 'upload file ' + fileId, content: strToB64Utf8(packed) };
+    if (existingSha) bodyObj.sha = existingSha;
+    const res = await ghFetch(url, { method: 'PUT', body: JSON.stringify(bodyObj) });
+    return res.ok;
+  }
+
+  async function downloadEncryptedFileFromCloud(fileId) {
+    if (!ghToken || !cloudPass) return null;
+    const repoPath = await resolveRepoFullPath();
+    const url = GH_API_BASE + '/repos/' + repoPath + '/contents/vault/files/' + fileId + '.enc?t=' + Date.now();
+    const res = await ghFetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    let rawPacked = '';
+    if (data.content) {
+      rawPacked = b64ToStrUtf8(data.content);
+    } else if (data.git_url) {
+      const blobRes = await ghFetch(data.git_url);
+      if (!blobRes.ok) return null;
+      const blobData = await blobRes.json();
+      if (!blobData.content) return null;
+      rawPacked = b64ToStrUtf8(blobData.content);
+    }
+    if (!rawPacked) return null;
+    return decryptBufferAes(cloudPass, rawPacked);
+  }
+
+  async function deleteEncryptedFileFromCloud(fileId) {
+    if (!ghToken || !cloudPass) return;
+    try {
+      const repoPath = await resolveRepoFullPath();
+      const url = GH_API_BASE + '/repos/' + repoPath + '/contents/vault/files/' + fileId + '.enc';
+      const checkRes = await ghFetch(url + '?t=' + Date.now());
+      if (!checkRes.ok) return;
+      const cur = await checkRes.json();
+      if (!cur.sha) return;
+      await ghFetch(url, {
+        method: 'DELETE',
+        body: JSON.stringify({ message: 'delete file ' + fileId, sha: cur.sha })
+      });
+    } catch (e) {}
+  }
+
+  async function reencryptAllCloudData(oldPass, newPass, onProgress) {
+    const repoPath = await resolveRepoFullPath();
+    await verifyRepoAccess(repoPath);
+
+    const urlState = GH_API_BASE + '/repos/' + repoPath + '/contents/' + CLOUD_STATE_PATH + '?t=' + Date.now();
+    const resState = await ghFetch(urlState);
+    if (resState.ok) {
+      const data = await resState.json();
+      cloudStateSha = data.sha || '';
+      if (data.content) {
+        const rawStr = b64ToStrUtf8(data.content);
+        const plainJson = await decryptStringAes(oldPass, rawStr);
+        const remoteSt = JSON.parse(plainJson);
+        if (remoteSt && typeof remoteSt === 'object') {
+          state = mergeStates(state, remoteSt);
+          saveLocalState();
+        }
+      }
+    } else if (resState.status !== 404) {
+      throw new Error('NET_ERROR');
+    }
+
+    const syncedFiles = (state.filesNodes || []).filter(f => f && f.cloudSynced);
+    for (let i = 0; i < syncedFiles.length; i++) {
+      const fNode = syncedFiles[i];
+      if (onProgress) onProgress('Перешифровка файла ' + (i + 1) + ' из ' + syncedFiles.length + '...');
+      const fUrl = GH_API_BASE + '/repos/' + repoPath + '/contents/vault/files/' + fNode.id + '.enc';
+      const fRes = await ghFetch(fUrl + '?t=' + Date.now());
+      if (!fRes.ok) continue;
+      const fData = await fRes.json();
+      let rawPacked = '';
+      if (fData.content) {
+        rawPacked = b64ToStrUtf8(fData.content);
+      } else if (fData.git_url) {
+        const bRes = await ghFetch(fData.git_url);
+        if (bRes.ok) {
+          const bData = await bRes.json();
+          if (bData.content) rawPacked = b64ToStrUtf8(bData.content);
+        }
+      }
+      if (!rawPacked) continue;
+      const plainBuf = await decryptBufferAes(oldPass, rawPacked);
+      const rePacked = await encryptBufferAes(newPass, plainBuf);
+      const putRes = await ghFetch(fUrl, {
+        method: 'PUT',
+        body: JSON.stringify({
+          message: 'reencrypt file ' + fNode.id,
+          content: strToB64Utf8(rePacked),
+          sha: fData.sha
+        })
+      });
+      if (!putRes.ok) throw new Error('FILE_REENCRYPT_ERROR');
+    }
+
+    if (onProgress) onProgress('Сохранение базы с новым паролем...');
+    await saveCloudConfigEverywhere(ghToken, ghRepo, newPass);
+    const checkAfter = await ghFetch(urlState);
+    if (checkAfter.ok) {
+      const curAfter = await checkAfter.json();
+      cloudStateSha = curAfter.sha || '';
+    }
+    state.updatedAt = nowSynced();
+    saveLocalState();
+    await pushStateToCloud();
+  }
+
+
+
+
   async function syncWithCloud(forcePush = false) {
     if (!ghToken || !cloudPass) { cloudConnected = false; setCloudBadge('local', 'Локальный режим'); return false; }
     if (syncInProgress && !forcePush) return cloudConnected;
@@ -1117,16 +1392,38 @@
       await verifyRepoAccess(repoPath);
       const remoteSt = await readEncryptedCloudState(repoPath);
       const beforeJson = JSON.stringify(state);
+      const prevSaveTs = Number(state.saveUpdatedAt || 0);
       if (remoteSt && typeof remoteSt === 'object') {
+        const remoteEpoch = Number(remoteSt.sessionEpoch || 0);
+        if (remoteEpoch > 0) {
+          if (localSessionEpoch === 0) {
+            await saveSessionEpochEverywhere(remoteEpoch);
+          } else if (remoteEpoch > localSessionEpoch) {
+            syncInProgress = false;
+            await performRemoteForcedLogout();
+            return false;
+          }
+        }
         state = mergeStates(state, remoteSt);
         saveLocalState();
       }
       initialRemotePulled = true;
+
+      if (saveUnlocked && saveSessionPass && Number(state.saveUpdatedAt || 0) > prevSaveTs) {
+        try {
+          saveNodesCache = await decryptVaultData(saveSessionPass, state.saveCipher || state.saveVerifier);
+        } catch (e) {
+          saveUnlocked = false;
+          saveSessionPass = '';
+          saveNodesCache = [];
+        }
+      }
       const afterJson = JSON.stringify(state);
       if (forcePush || !remoteSt || afterJson !== JSON.stringify(remoteSt)) await pushStateToCloud();
       cloudConnected = true;
       setCloudBadge('online', 'Облако: ' + formatNowTime());
       if (beforeJson !== afterJson) { renderTabs(); renderActiveView(true); }
+
       return true;
     } catch (err) {
       cloudConnected = false;
@@ -1231,13 +1528,14 @@
           e.stopPropagation();
           if (!await uiConfirm('Удалить вкладку «' + t.name + '»? Вкладка и её записи переместятся в Архив.', 'Удаление вкладки', 'Удалить', 'Отмена', true)) return;
           const tabMsgs = state.messages.filter(m => m.tab === t.id);
-          tabMsgs.forEach(m => markDeletedId(
-m.id));
+          tabMsgs.forEach(m => markDeletedId(m.id));
+          markDeletedId(t.id);
           sendToArchive({ kind: 'tab', origId: t.id, sourceTabId: t.id, sourceLabel: 'Вкладка «' + t.name + '»', data: { tab: t, messages: tabMsgs } });
           state.messages = state.messages.filter(m => m.tab !== t.id);
           state.customTabs = state.customTabs.filter(ct => ct.id !== t.id);
           if (activeTab === t.id) activeTab = 'main';
-          commitChange(); renderTabs(); renderActiveView();
+          commitChange(true); renderTabs(); renderActiveView();
+
         };
         rightWrap.appendChild(delSpan);
       }
@@ -1265,9 +1563,9 @@ m.id));
           const srcName = (getAllTabs().find(x => x.id === msg.tab) || {}).name || 'Чат';
           sendToArchive({ kind: 'message', origId: msg.id, sourceTabId: msg.tab, sourceLabel: srcName, data: msg });
           markDeletedId(msg.id);
-
           state.messages = state.messages.filter(x => x.id !== msg.id);
-          commitChange(); renderTabs(); renderActiveView(true);
+          commitChange(true); renderTabs(); renderActiveView(true);
+
         }
       };
       list.appendChild(btn);
@@ -1321,9 +1619,11 @@ m.id));
       const combined = ((n.title || '') + (n.text ? '\n' + n.text : '')).trim();
       if (combined.toLowerCase().includes(q)) results.push({ tabId: 'map', sectionName: 'Карта', dateText: formatMsgDate(n.updatedAt), text: combined });
     });
-    if (state.editorText && state.editorText.toLowerCase().includes(q)) {
-      results.push({ tabId: 'editor', sectionName: 'Редактор', dateText: formatMsgDate(state.editorUpdatedAt), text: state.editorText });
+    const combinedEditor = [state.editorText, state.editorText2].filter(Boolean).join('\n');
+    if (combinedEditor && combinedEditor.toLowerCase().includes(q)) {
+      results.push({ tabId: 'editor', sectionName: 'Редактор', dateText: formatMsgDate(state.editorUpdatedAt), text: combinedEditor });
     }
+
     state.filesNodes.forEach(f => {
       const combined = ((f.title || '') + (f.text ? '\n' + f.text : '')).trim();
       if (combined.toLowerCase().includes(q)) results.push({ tabId: 'files', sectionName: 'Файлы', dateText: formatMsgDate(f.updatedAt), text: combined });
@@ -1549,9 +1849,10 @@ m.id));
         delBtn.onclick = () => {
           if (editingMsgId === m.id) editingMsgId = null;
           sendToArchive({ kind: 'message', origId: m.id, sourceTabId: m.tab, sourceLabel: tabObj.name, data: m });
-          state.deletedIds.push(m.id);
+          markDeletedId(m.id);
           state.messages = state.messages.filter(x => x.id !== m.id);
-          commitChange(); renderTabs(); renderActiveView(true);
+          commitChange(true); renderTabs(); renderActiveView(true);
+
         };
 
         acts.append(copyBtn, editBtn, sel, delBtn);
@@ -1632,7 +1933,10 @@ m.id));
         </div>
       </div>
       <div class="map-toolbar">
+        <button type="button" class="tool-pill ${mapDrawEnabled ? 'active' : ''}" id="toggleDrawModeBtn">${mapDrawEnabled ? 'Рисуем' : 'Не рисуем'}</button>
+        <span class="tool-sep"></span>
         <button type="button" class="tool-pill ${mapTool === 'text' ? 'active' : ''}" id="toolTextBtn"><b>Аа</b> Текст</button>
+
         <button type="button" class="tool-pill ${mapTool === 'draw' ? 'active' : ''}" id="toolDrawBtn">Маркер</button>
         <button type="button" class="tool-pill ${mapTool === 'eraser' ? 'active' : ''}" id="toolEraserBtn">Ластик</button>
         <span class="tool-sep"></span>
@@ -1653,7 +1957,8 @@ m.id));
       </div>
       <div class="map-canvas-wrap" id="mapCanvasWrap">
         <div class="map-stage ${mapTool === 'text' ? 'text-cursor' : ''}" id="mapStage">
-          <canvas id="mapDrawCanvas" width="1200" height="800"></canvas>
+          <canvas id="mapDrawCanvas" class="${mapDrawEnabled && mapTool !== 'text' ? 'draw-active' : ''}" width="1200" height="800"></canvas>
+
         </div>
       </div>
     `;
@@ -1716,8 +2021,10 @@ m.id));
         return;
       }
 
+      if (!mapDrawEnabled) return;
       isDrawing = true;
       canvas.setPointerCapture(e.pointerId);
+
       lastX = pt.x; lastY = pt.y;
     });
 
@@ -1752,9 +2059,18 @@ m.id));
     canvas.addEventListener('pointerup', finishStroke);
     canvas.addEventListener('pointercancel', finishStroke);
 
+    document.getElementById('toggleDrawModeBtn').onclick = () => {
+      mapDrawEnabled = !mapDrawEnabled;
+      if (mapDrawEnabled && mapTool === 'text') mapTool = 'draw';
+      activeMapTextId = null;
+      renderMapView(container, tabObj);
+    };
     document.getElementById('toolTextBtn').onclick = () => { mapTool = 'text'; renderMapView(container, tabObj); };
-    document.getElementById('toolDrawBtn').onclick = () => { mapTool = 'draw'; activeMapTextId = null; renderMapView(container, tabObj); };
-    document.getElementById('toolEraserBtn').onclick = () => { mapTool = 'eraser'; activeMapTextId = null; renderMapView(container, tabObj); };
+
+    document.getElementById('toolDrawBtn').onclick = () => { mapTool = 'draw'; mapDrawEnabled = true; activeMapTextId = null; renderMapView(container, tabObj); };
+
+    document.getElementById('toolEraserBtn').onclick = () => { mapTool = 'eraser'; mapDrawEnabled = true; activeMapTextId = null; renderMapView(container, tabObj); };
+
 
     container.querySelectorAll('.color-dot-btn').forEach(btn => {
       btn.onclick = () => {
@@ -1872,11 +2188,12 @@ m.id));
         e.stopPropagation();
         if ((node.text || node.title || '').trim()) {
           sendToArchive({ kind: 'map', origId: node.id, sourceTabId: 'map', sourceLabel: 'Карта', data: Object.assign({}, node, { title: 'Надпись на Карте' }) });
-          state.deletedIds.push(node.id);
+          markDeletedId(node.id);
         }
         state.mapNodes = state.mapNodes.filter(x => x.id !== node.id);
         if (activeMapTextId === node.id) activeMapTextId = null;
-        commitChange(); renderTabs(); renderMapView(container, tabObj);
+        commitChange(true); renderTabs(); renderMapView(container, tabObj);
+
       };
 
       item.append(ctrl, editable);
@@ -1898,87 +2215,168 @@ m.id));
 
   /* 3. РЕДАКТОР */
   function renderEditorView(container, tabObj) {
-    container.innerHTML = `
-      <div class="section-head">
-        <h2 class="section-title">${escapeHtml(tabObj.name)}</h2>
-        <div class="section-tools">
-          <button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>
-          <button type="button" class="btn btn-sm" id="loadEditorFileBtn">Загрузить файл</button>
-          <button type="button" class="btn btn-sm ${editorCompareOpen ? 'btn-primary' : ''}" id="toggleCompareBtn">Сравнить 2 файла</button>
-          <button type="button" class="btn btn-soft-green btn-sm" id="checkGrammarBtn">Проверить грамотность</button>
-          <button type="button" class="btn btn-sm" id="dedupeEditorBtn">Удалить дубли</button>
+    const f1Name = state.editorFile1Name || 'Файл 1';
+    const f2Name = state.editorFile2Name || 'Файл 2';
+    const f1Text = state.editorText || '';
+    const f2Text = state.editorText2 || '';
 
-          <button type="button" class="btn btn-sm" id="saveEditorWordBtn">В Word</button>
-          <button type="button" class="btn btn-danger-outline btn-sm" id="clearEditorBtn">Очистить всё</button>
-        </div>
-      </div>
-      ${editorCompareOpen ? [
-        '<div class="editor-compare-wrap">',
-          '<div class="editor-compare-grid">',
-            '<div class="editor-file-box">',
-              '<div class="editor-file-head">',
-                '<span class="editor-file-lbl" id="cmpName1">Текст 1 (оригинал): ' + escapeHtml(editorFile1Name) + '</span>',
-                '<div style="display:flex; gap:5px;">',
-                  '<button type="button" class="btn btn-sm" id="loadCmpFile1Btn">Загрузить файл</button>',
-                  '<button type="button" class="btn btn-sm" id="clearCmpFile1Btn">Очистить</button>',
-                '</div>',
-              '</div>',
-              '<div class="editor-numbered-wrap">',
-                '<div class="editor-gutter" id="cmpGutter1">1</div>',
-                '<textarea id="cmpText1" class="editor-sub-area" placeholder="Вставьте исходный текст или загрузите файл...">' + escapeHtml(editorFile1Text) + '</textarea>',
-              '</div>',
-            '</div>',
-            '<div class="editor-file-box">',
-              '<div class="editor-file-head">',
-                '<span class="editor-file-lbl" id="cmpName2">Текст 2 (изменённый): ' + escapeHtml(editorFile2Name) + '</span>',
-                '<div style="display:flex; gap:5px;">',
-                  '<button type="button" class="btn btn-sm" id="loadCmpFile2Btn">Загрузить файл</button>',
-                  '<button type="button" class="btn btn-sm" id="clearCmpFile2Btn">Очистить</button>',
-                '</div>',
-              '</div>',
-              '<div class="editor-numbered-wrap">',
-                '<div class="editor-gutter" id="cmpGutter2">1</div>',
-                '<textarea id="cmpText2" class="editor-sub-area" placeholder="Вставьте изменённый текст или загрузите файл...">' + escapeHtml(editorFile2Text) + '</textarea>',
-              '</div>',
-            '</div>',
+    const headBlock = [
+      '<div class="section-head">',
+        '<h2 class="section-title">' + escapeHtml(tabObj.name) + '</h2>',
+        '<div class="section-tools">',
+          '<button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>',
+          '<button type="button" class="btn btn-sm" id="loadEditorFileBtn">Загрузить файл</button>',
+          '<button type="button" class="btn btn-sm ' + (editorCompareOpen ? 'btn-primary' : '') + '" id="toggleCompareBtn">Сравнить 2 файла</button>',
+          '<button type="button" class="btn btn-soft-green btn-sm" id="checkGrammarBtn">Проверить грамотность</button>',
+          '<button type="button" class="btn btn-sm" id="dedupeEditorBtn">Удалить дубли</button>',
+          '<button type="button" class="btn btn-sm" id="saveEditorWordBtn">В Word</button>',
+          '<button type="button" class="btn btn-danger-outline btn-sm" id="clearEditorBtn">Очистить всё</button>',
+        '</div>',
+      '</div>',
+      '<div id="grammarBox" class="grammar-box" style="display:none;">',
+        '<div class="grammar-head">',
+          '<span id="grammarSummary">Проверка...</span>',
+          '<div style="display:flex; gap:6px; flex-wrap:wrap;">',
+            '<button type="button" class="btn btn-soft-green btn-sm" id="fixAllGrammarBtn">Исправить всё</button>',
+            '<button type="button" class="btn btn-sm" id="closeGrammarBtn">Скрыть</button>',
           '</div>',
-          '<div class="cmp-controls-bar">',
-            '<div class="cmp-btns-group">',
-              '<button type="button" class="btn btn-primary btn-sm" id="runCompareBtn">Сравнить</button>',
-              '<button type="button" class="btn btn-sm" id="swapCompareBtn">⇄ Поменять</button>',
-              '<button type="button" class="btn btn-sm" id="resetCompareBtn">Сброс</button>',
-              '<div class="cmp-mode-seg">',
-                '<button type="button" class="cmp-mode-btn active" data-cmode="lines">Строки</button>',
-                '<button type="button" class="cmp-mode-btn" data-cmode="words">Слова</button>',
-              '</div>',
-            '</div>',
-            '<div class="cmp-opts-group">',
-              '<label class="cmp-chk"><input type="checkbox" id="cmpIgnoreCase"> без учёта регистра</label>',
-              '<label class="cmp-chk"><input type="checkbox" id="cmpIgnoreSpace"> без учёта пробелов</label>',
-              '<label class="cmp-chk"><input type="checkbox" id="cmpIgnoreEmpty"> без пустых строк</label>',
-              '<label class="cmp-chk"><input type="checkbox" id="cmpOnlyDiff"> только различия</label>',
-            '</div>',
+        '</div>',
+        '<div id="grammarAnnotatedView" class="grammar-view"></div>',
+      '</div>'
+    ].join('');
+
+    const pane1Title = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + escapeHtml(f1Name);
+    const pane1Block = [
+      '<div class="editor-file-box">',
+        '<div class="editor-file-head">',
+          '<span class="editor-file-lbl" id="cmpName1">' + pane1Title + '</span>',
+          '<div style="display:flex; gap:5px;">',
+            '<button type="button" class="btn btn-sm" id="loadCmpFile1Btn">Загрузить файл</button>',
+            '<button type="button" class="btn btn-sm" id="clearCmpFile1Btn">Очистить</button>',
           '</div>',
-          '<div id="compareReportBox" class="compare-report" style="display:none;"></div>',
-        '</div>'
-      ].join('') : ''}
-      <div id="grammarBox" class="grammar-box" style="display:none;">
-        <div class="grammar-head">
-          <span id="grammarSummary">Проверка...</span>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-soft-green btn-sm" id="fixAllGrammarBtn">Исправить всё</button>
-            <button type="button" class="btn btn-sm" id="closeGrammarBtn">Скрыть</button>
-          </div>
-        </div>
-        <div id="grammarAnnotatedView" class="grammar-view"></div>
-      </div>
-      <textarea id="editorTextarea" class="editor-area" placeholder="Вставьте текст или загрузите файл Word (.docx), PDF (.pdf), Блокнот (.txt)...">${escapeHtml(state.editorText || '')}</textarea>
-    `;
+        '</div>',
+        '<div class="editor-numbered-wrap">',
+          '<div class="editor-gutter" id="cmpGutter1">1</div>',
+          '<textarea id="cmpText1" class="editor-sub-area" placeholder="Вставьте текст или загрузите файл Word (.docx), PDF (.pdf), Блокнот (.txt)...">' + escapeHtml(f1Text) + '</textarea>',
+        '</div>',
+      '</div>'
+    ].join('');
+
+    const pane2Block = editorCompareOpen ? [
+      '<div class="editor-file-box">',
+        '<div class="editor-file-head">',
+          '<span class="editor-file-lbl" id="cmpName2">Текст 2 (изменённый): ' + escapeHtml(f2Name) + '</span>',
+          '<div style="display:flex; gap:5px;">',
+            '<button type="button" class="btn btn-sm" id="loadCmpFile2Btn">Загрузить файл</button>',
+            '<button type="button" class="btn btn-sm" id="clearCmpFile2Btn">Очистить</button>',
+          '</div>',
+        '</div>',
+        '<div class="editor-numbered-wrap">',
+          '<div class="editor-gutter" id="cmpGutter2">1</div>',
+          '<textarea id="cmpText2" class="editor-sub-area" placeholder="Вставьте изменённый текст или загрузите второй файл...">' + escapeHtml(f2Text) + '</textarea>',
+        '</div>',
+      '</div>'
+    ].join('') : '';
+
+    const compareBarBlock = editorCompareOpen ? [
+      '<div class="cmp-controls-bar">',
+        '<div class="cmp-btns-group">',
+          '<button type="button" class="btn btn-primary btn-sm" id="runCompareBtn">Сравнить</button>',
+          '<button type="button" class="btn btn-sm" id="swapCompareBtn">⇄ Поменять</button>',
+          '<button type="button" class="btn btn-sm" id="resetCompareBtn">Сброс</button>',
+          '<div class="cmp-mode-seg">',
+            '<button type="button" class="cmp-mode-btn active" data-cmode="lines">Строки</button>',
+            '<button type="button" class="cmp-mode-btn" data-cmode="words">Слова</button>',
+          '</div>',
+        '</div>',
+        '<div class="cmp-opts-group">',
+          '<label class="cmp-chk"><input type="checkbox" id="cmpIgnoreCase"> без учёта регистра</label>',
+          '<label class="cmp-chk"><input type="checkbox" id="cmpIgnoreSpace"> без учёта пробелов</label>',
+          '<label class="cmp-chk"><input type="checkbox" id="cmpIgnoreEmpty"> без пустых строк</label>',
+          '<label class="cmp-chk"><input type="checkbox" id="cmpOnlyDiff"> только различия</label>',
+        '</div>',
+      '</div>',
+      '<div id="compareReportBox" class="compare-report" style="display:none;"></div>'
+    ].join('') : '';
+
+    const gridCls = 'editor-compare-grid' + (editorCompareOpen ? '' : ' single-pane');
+    container.innerHTML = headBlock + '<div class="editor-compare-wrap"><div class="' + gridCls + '">' + pane1Block + pane2Block + '</div>' + compareBarBlock + '</div>';
 
     const jumpBtn = document.getElementById('jumpTabsBtn');
     if (jumpBtn) jumpBtn.onclick = () => document.getElementById('tabsCard').scrollIntoView({ behavior: 'smooth' });
-    const ta = document.getElementById('editorTextarea');
-    ta.oninput = () => { state.editorText = ta.value; state.editorUpdatedAt = Date.now(); commitChange(); };
+
+    const c1 = document.getElementById('cmpText1');
+    const g1 = document.getElementById('cmpGutter1');
+    const c2 = document.getElementById('cmpText2');
+    const g2 = document.getElementById('cmpGutter2');
+
+    function syncGutter(textareaEl, gutterEl) {
+      if (!textareaEl || !gutterEl) return;
+      const cnt = Math.max(1, textareaEl.value.split(/\r?\n/).length);
+      let nums = '';
+      for (let i = 1; i <= cnt; i++) nums += i + '\n';
+      gutterEl.textContent = nums;
+      gutterEl.scrollTop = textareaEl.scrollTop;
+    }
+
+    syncGutter(c1, g1);
+    c1.oninput = () => {
+      state.editorText = c1.value;
+      state.editorUpdatedAt = Date.now();
+      syncGutter(c1, g1);
+      commitChange();
+    };
+    c1.onscroll = () => { g1.scrollTop = c1.scrollTop; };
+
+    if (c2 && g2) {
+      syncGutter(c2, g2);
+      c2.oninput = () => {
+        state.editorText2 = c2.value;
+        state.editorUpdatedAt = Date.now();
+        syncGutter(c2, g2);
+        commitChange();
+      };
+      c2.onscroll = () => { g2.scrollTop = c2.scrollTop; };
+    }
+
+    function loadIntoPane1(appendMode = false) {
+      const inp = document.getElementById('editorFileInput');
+      inp.value = '';
+      inp.onchange = async () => {
+        const f = inp.files && inp.files[0];
+        if (!f) return;
+        const extracted = await extractTextFromFile(f);
+        if (appendMode && c1.value.trim()) {
+          c1.value = c1.value.trim() + '\n\n--- ' + f.name + ' ---\n\n' + extracted;
+        } else {
+          c1.value = extracted;
+          state.editorFile1Name = f.name;
+          document.getElementById('cmpName1').textContent = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + f.name;
+        }
+        state.editorText = c1.value;
+        state.editorUpdatedAt = Date.now();
+        syncGutter(c1, g1);
+        commitChange();
+      };
+      inp.click();
+    }
+
+    document.getElementById('loadEditorFileBtn').onclick = () => loadIntoPane1(!editorCompareOpen);
+    document.getElementById('loadCmpFile1Btn').onclick = () => loadIntoPane1(false);
+
+    document.getElementById('clearCmpFile1Btn').onclick = () => {
+      if (c1.value.trim()) {
+        sendToArchive({ kind: 'editor', origId: 'editor1_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор (' + (state.editorFile1Name || 'Файл 1') + ')', data: { text: c1.value } });
+      }
+      c1.value = '';
+      state.editorText = '';
+      state.editorFile1Name = 'Файл 1';
+      state.editorUpdatedAt = Date.now();
+      document.getElementById('cmpName1').textContent = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + 'Файл 1';
+      syncGutter(c1, g1);
+      commitChange();
+      renderTabs();
+    };
 
     document.getElementById('toggleCompareBtn').onclick = () => {
       editorCompareOpen = !editorCompareOpen;
@@ -1986,80 +2384,74 @@ m.id));
     };
 
     if (editorCompareOpen) {
-      const c1 = document.getElementById('cmpText1');
-      const c2 = document.getElementById('cmpText2');
-      const g1 = document.getElementById('cmpGutter1');
-      const g2 = document.getElementById('cmpGutter2');
       const repBox = document.getElementById('compareReportBox');
       let cmpMode = 'lines';
-      let lastReportPlain = '';
-
-      function syncGutter(textareaEl, gutterEl) {
-        const cnt = Math.max(1, textareaEl.value.split(/\r?\n/).length);
-        let nums = '';
-        for (let i = 1; i <= cnt; i++) nums += i + '\n';
-        gutterEl.textContent = nums;
-        gutterEl.scrollTop = textareaEl.scrollTop;
-      }
-
-      syncGutter(c1, g1);
-      syncGutter(c2, g2);
-      c1.oninput = () => { editorFile1Text = c1.value; syncGutter(c1, g1); };
-      c2.oninput = () => { editorFile2Text = c2.value; syncGutter(c2, g2); };
-      c1.onscroll = () => { g1.scrollTop = c1.scrollTop; };
-      c2.onscroll = () => { g2.scrollTop = c2.scrollTop; };
-
-      document.getElementById('loadCmpFile1Btn').onclick = () => {
-        const inp = document.getElementById('editorFileInput'); inp.value = '';
-        inp.onchange = async () => {
-          const f = inp.files && inp.files[0]; if (!f) return;
-          editorFile1Name = f.name;
-          editorFile1Text = await extractTextFromFile(f);
-          document.getElementById('cmpName1').textContent = 'Текст 1 (оригинал): ' + f.name;
-          c1.value = editorFile1Text;
-          syncGutter(c1, g1);
-        };
-        inp.click();
-      };
 
       document.getElementById('loadCmpFile2Btn').onclick = () => {
-        const inp = document.getElementById('editorFileInput'); inp.value = '';
+        const inp = document.getElementById('editorFileInput');
+        inp.value = '';
         inp.onchange = async () => {
-          const f = inp.files && inp.files[0]; if (!f) return;
-          editorFile2Name = f.name;
-          editorFile2Text = await extractTextFromFile(f);
+          const f = inp.files && inp.files[0];
+          if (!f) return;
+          const extracted = await extractTextFromFile(f);
+          state.editorFile2Name = f.name;
+          state.editorText2 = extracted;
+          state.editorUpdatedAt = Date.now();
           document.getElementById('cmpName2').textContent = 'Текст 2 (изменённый): ' + f.name;
-          c2.value = editorFile2Text;
+          c2.value = extracted;
           syncGutter(c2, g2);
+          commitChange();
         };
         inp.click();
       };
 
-      document.getElementById('clearCmpFile1Btn').onclick = () => {
-        editorFile1Text = ''; c1.value = ''; syncGutter(c1, g1);
-      };
       document.getElementById('clearCmpFile2Btn').onclick = () => {
-        editorFile2Text = ''; c2.value = ''; syncGutter(c2, g2);
+        if (c2.value.trim()) {
+          sendToArchive({ kind: 'editor', origId: 'editor2_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор (' + (state.editorFile2Name || 'Файл 2') + ')', data: { text: c2.value } });
+        }
+        c2.value = '';
+        state.editorText2 = '';
+        state.editorFile2Name = 'Файл 2';
+        state.editorUpdatedAt = Date.now();
+        document.getElementById('cmpName2').textContent = 'Текст 2 (изменённый): Файл 2';
+        syncGutter(c2, g2);
+        commitChange();
+        renderTabs();
       };
 
       document.getElementById('swapCompareBtn').onclick = () => {
-        const tmpTxt = editorFile1Text; editorFile1Text = editorFile2Text; editorFile2Text = tmpTxt;
-        const tmpName = editorFile1Name; editorFile1Name = editorFile2Name; editorFile2Name = tmpName;
-        c1.value = editorFile1Text; c2.value = editorFile2Text;
-        document.getElementById('cmpName1').textContent = 'Текст 1 (оригинал): ' + editorFile1Name;
-        document.getElementById('cmpName2').textContent = 'Текст 2 (изменённый): ' + editorFile2Name;
-        syncGutter(c1, g1); syncGutter(c2, g2);
+        const tmpTxt = state.editorText;
+        state.editorText = state.editorText2;
+        state.editorText2 = tmpTxt;
+        const tmpName = state.editorFile1Name;
+        state.editorFile1Name = state.editorFile2Name;
+        state.editorFile2Name = tmpName;
+        state.editorUpdatedAt = Date.now();
+        c1.value = state.editorText;
+        c2.value = state.editorText2;
+        document.getElementById('cmpName1').textContent = 'Текст 1 (оригинал): ' + state.editorFile1Name;
+        document.getElementById('cmpName2').textContent = 'Текст 2 (изменённый): ' + state.editorFile2Name;
+        syncGutter(c1, g1);
+        syncGutter(c2, g2);
+        commitChange();
         if (repBox.style.display !== 'none') document.getElementById('runCompareBtn').click();
       };
 
       document.getElementById('resetCompareBtn').onclick = () => {
-        editorFile1Name = 'Файл 1'; editorFile1Text = '';
-        editorFile2Name = 'Файл 2'; editorFile2Text = '';
-        c1.value = ''; c2.value = '';
+        state.editorFile1Name = 'Файл 1';
+        state.editorText = '';
+        state.editorFile2Name = 'Файл 2';
+        state.editorText2 = '';
+        state.editorUpdatedAt = Date.now();
+        c1.value = '';
+        c2.value = '';
         document.getElementById('cmpName1').textContent = 'Текст 1 (оригинал): Файл 1';
         document.getElementById('cmpName2').textContent = 'Текст 2 (изменённый): Файл 2';
-        syncGutter(c1, g1); syncGutter(c2, g2);
-        repBox.style.display = 'none'; repBox.innerHTML = ''; lastReportPlain = '';
+        syncGutter(c1, g1);
+        syncGutter(c2, g2);
+        repBox.style.display = 'none';
+        repBox.innerHTML = '';
+        commitChange();
       };
 
       container.querySelectorAll('.cmp-mode-btn').forEach(btn => {
@@ -2208,22 +2600,15 @@ m.id));
         }
 
         const shownRows = onlyDiff ? rows.filter(x => x.kind !== 'eq') : rows;
-        const plainLines = [
-          '=== СРАВНЕНИЕ: ' + editorFile1Name + ' vs ' + editorFile2Name + ' ===',
-          '+' + addCnt + ' добавлено | -' + delCnt + ' удалено | ~' + modCnt + ' изменено | =' + eqCnt + ' без изменений',
-          ''
-        ];
-
         let rowsHtml = '';
+
         shownRows.forEach(row => {
           if (row.kind === 'eq') {
             rowsHtml += '<div class="cmp-sbs-row"><div class="cmp-cell"><span class="cmp-ln">' + row.l.num + '</span><div class="cmp-code">' + escapeHtml(row.l.raw) + '</div></div><div class="cmp-cell"><span class="cmp-ln">' + row.r.num + '</span><div class="cmp-code">' + escapeHtml(row.r.raw) + '</div></div></div>';
           } else if (row.kind === 'del') {
             rowsHtml += '<div class="cmp-sbs-row"><div class="cmp-cell del"><span class="cmp-ln">' + row.l.num + '</span><div class="cmp-code">' + escapeHtml(row.l.raw) + '</div></div><div class="cmp-cell empty"><span class="cmp-ln"></span><div class="cmp-code"></div></div></div>';
-            plainLines.push('- [' + row.l.num + '] ' + row.l.raw);
           } else if (row.kind === 'add') {
             rowsHtml += '<div class="cmp-sbs-row"><div class="cmp-cell empty"><span class="cmp-ln"></span><div class="cmp-code"></div></div><div class="cmp-cell add"><span class="cmp-ln">' + row.r.num + '</span><div class="cmp-code">' + escapeHtml(row.r.raw) + '</div></div></div>';
-            plainLines.push('+ [' + row.r.num + '] ' + row.r.raw);
           } else if (row.kind === 'mod') {
             let lCode = escapeHtml(row.l.raw), rCode = escapeHtml(row.r.raw);
             if (cmpMode === 'words') {
@@ -2231,91 +2616,123 @@ m.id));
               lCode = w.leftHtml; rCode = w.rightHtml;
             }
             rowsHtml += '<div class="cmp-sbs-row"><div class="cmp-cell mod"><span class="cmp-ln">' + row.l.num + '</span><div class="cmp-code">' + lCode + '</div></div><div class="cmp-cell mod"><span class="cmp-ln">' + row.r.num + '</span><div class="cmp-code">' + rCode + '</div></div></div>';
-            plainLines.push('~ [' + row.l.num + ' -> ' + row.r.num + '] ' + row.l.raw + '  ==>  ' + row.r.raw);
           }
+
         });
 
         if (!rowsHtml) {
           rowsHtml = '<div style="padding:16px; text-align:center; color:#8d94a5;">' + (rows.length === 0 ? 'Оба окна пусты.' : 'Различий не найдено — тексты идентичны.') + '</div>';
         }
 
-        lastReportPlain = plainLines.join('\n');
-        repBox.innerHTML = [
-          '<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">',
-            '<div class="cmp-stats">',
-              '<span class="cmp-pill add">+' + addCnt + ' добавлено</span>',
-              '<span class="cmp-pill del">-' + delCnt + ' удалено</span>',
-              '<span class="cmp-pill mod">~' + modCnt + ' изменено</span>',
-              '<span class="cmp-pill eq">=' + eqCnt + ' без изменений</span>',
-            '</div>',
-            '<button type="button" class="btn btn-sm" id="copyCompareToMainBtn">В нижнее поле редактора</button>',
-          '</div>',
-          '<div class="cmp-sbs-wrap">',
-            '<div class="cmp-sbs-head">',
-              '<div>Рядом — Текст 1: ' + escapeHtml(editorFile1Name) + '</div>',
-              '<div>Рядом — Текст 2: ' + escapeHtml(editorFile2Name) + '</div>',
-            '</div>',
-            rowsHtml,
-          '</div>'
-        ].join('');
+        const statsHtml = '<div class="cmp-stats">' +
+          '<span class="cmp-pill add">+' + addCnt + ' добавлено</span>' +
+          '<span class="cmp-pill del">-' + delCnt + ' удалено</span>' +
+          '<span class="cmp-pill mod">~' + modCnt + ' изменено</span>' +
+          '<span class="cmp-pill eq">=' + eqCnt + ' без изменений</span>' +
+          '</div>';
+        const headHtml = '<div class="cmp-sbs-head">' +
+          '<div>Рядом — Текст 1: ' + escapeHtml(state.editorFile1Name || 'Файл 1') + '</div>' +
+          '<div>Рядом — Текст 2: ' + escapeHtml(state.editorFile2Name || 'Файл 2') + '</div>' +
+          '</div>';
+        repBox.innerHTML = statsHtml + '<div class="cmp-sbs-wrap">' + headHtml + rowsHtml + '</div>';
         repBox.style.display = 'flex';
-
-        document.getElementById('copyCompareToMainBtn').onclick = () => {
-          if (!lastReportPlain) return;
-          ta.value = ta.value.trim() ? ta.value.trim() + '\n\n' + lastReportPlain : lastReportPlain;
-          state.editorText = ta.value; state.editorUpdatedAt = Date.now(); commitChange();
-        };
       };
-
     }
     document.getElementById('clearEditorBtn').onclick = () => {
-      if (ta.value.trim()) sendToArchive({ kind: 'editor', origId: 'editor_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор', data: { text: ta.value } });
-      ta.value = ''; state.editorText = ''; state.editorUpdatedAt = Date.now();
-      editorFile1Text = ''; editorFile2Text = '';
-      commitChange(); renderTabs();
-      if (editorCompareOpen) renderEditorView(container, tabObj);
+      const combined = [c1.value, c2 ? c2.value : ''].filter(s => s && s.trim()).join('\n\n---\n\n');
+      if (combined) {
+        sendToArchive({ kind: 'editor', origId: 'editor_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор', data: { text: combined } });
+      }
+      c1.value = '';
+      state.editorText = '';
+      state.editorFile1Name = 'Файл 1';
+      if (c2) c2.value = '';
+      state.editorText2 = '';
+      state.editorFile2Name = 'Файл 2';
+      state.editorUpdatedAt = Date.now();
+      commitChange();
+      renderTabs();
+      renderEditorView(container, tabObj);
     };
-    document.getElementById('loadEditorFileBtn').onclick = () => {
-      const inp = document.getElementById('editorFileInput'); inp.value = '';
-      inp.onchange = async () => {
-        const f = inp.files && inp.files[0]; if (!f) return;
-        const extracted = await extractTextFromFile(f);
-        ta.value = ta.value.trim() ? ta.value.trim() + '\n\n--- ' + f.name + ' ---\n\n' + extracted : extracted;
-        state.editorText = ta.value; state.editorUpdatedAt = Date.now(); commitChange();
-      };
-      inp.click();
-    };
-    document.getElementById('dedupeEditorBtn').onclick = () => {
-      const lines = ta.value.split(/\r?\n/), seen = new Set(), unique = []; let removed = 0;
-      lines.forEach(line => {
-        const norm = line.trim();
-        if (!norm) { unique.push(line); return; }
-        if (seen.has(norm)) removed++; else { seen.add(norm); unique.push(line); }
-      });
-      ta.value = unique.join('\n'); state.editorText = ta.value; state.editorUpdatedAt = Date.now(); commitChange();
-      uiAlert('Удалено повторяющихся строк: ' + removed, 'Очистка дублей');
-    };
-    document.getElementById('saveEditorWordBtn').onclick = () => downloadWordDoc('Редактор_Хаб.doc', escapeHtml(ta.value).replace(/\n/g, '<br>'));
 
+    document.getElementById('dedupeEditorBtn').onclick = () => {
+      function dedupeLines(val) {
+        const lines = val.split(/\r?\n/), seen = new Set(), unique = [];
+        let removed = 0;
+        lines.forEach(line => {
+          const norm = line.trim();
+          if (!norm) { unique.push(line); return; }
+          if (seen.has(norm)) removed++;
+          else { seen.add(norm); unique.push(line); }
+        });
+        return { text: unique.join('\n'), removed };
+      }
+      const r1 = dedupeLines(c1.value);
+      c1.value = r1.text;
+      state.editorText = r1.text;
+      syncGutter(c1, g1);
+      let totalRemoved = r1.removed;
+      if (editorCompareOpen && c2) {
+        const r2 = dedupeLines(c2.value);
+        c2.value = r2.text;
+        state.editorText2 = r2.text;
+        syncGutter(c2, g2);
+        totalRemoved += r2.removed;
+      }
+      state.editorUpdatedAt = Date.now();
+      commitChange();
+      uiAlert('Удалено повторяющихся строк: ' + totalRemoved, 'Очистка дублей');
+    };
+
+    document.getElementById('saveEditorWordBtn').onclick = () => {
+      let bodyHtml = escapeHtml(c1.value).replace(/\n/g, '<br>');
+      if (editorCompareOpen && c2 && c2.value.trim()) {
+        bodyHtml = '<h3>' + escapeHtml(state.editorFile1Name || 'Файл 1') + '</h3>' + bodyHtml +
+          '<hr><h3>' + escapeHtml(state.editorFile2Name || 'Файл 2') + '</h3>' + escapeHtml(c2.value).replace(/\n/g, '<br>');
+      }
+      downloadWordDoc('Редактор_Хаб.doc', bodyHtml);
+    };
+
+    let grammarTargetPane = 1;
     let currentGrammarIssues = [];
     const gramBox = document.getElementById('grammarBox');
     const gramSummary = document.getElementById('grammarSummary');
     const gramView = document.getElementById('grammarAnnotatedView');
 
-    function renderAnnotatedGrammar() {
-      const txt = ta.value;
+    const getGrammarTargetEl = () => (grammarTargetPane === 2 && c2) ? c2 : c1;
+
+    function saveGrammarTargetText(newVal) {
+      const targetEl = getGrammarTargetEl();
+      targetEl.value = newVal;
+      if (targetEl === c2) {
+        state.editorText2 = newVal;
+        syncGutter(c2, g2);
+      } else {
+        state.editorText = newVal;
+        syncGutter(c1, g1);
+      }
+      state.editorUpdatedAt = Date.now();
+      commitChange();
+    }
+
+    function renderAnnotatedGrammar(paneLabel = '', engineLabel = '') {
+      const targetEl = getGrammarTargetEl();
+      const txt = targetEl.value;
+      const prefix = paneLabel ? '<b>[' + escapeHtml(paneLabel) + ']</b> ' : '';
+      const suffix = engineLabel ? ' • <span style="opacity:0.8;">' + escapeHtml(engineLabel) + '</span>' : '';
+
       if (currentGrammarIssues.length === 0) {
-        gramSummary.innerHTML = '<b style="color:var(--green);">Ошибок не найдено.</b>';
+        gramSummary.innerHTML = prefix + '<b style="color:var(--green);">Ошибок не найдено.</b>' + suffix;
         gramView.innerHTML = escapeHtml(txt);
         return;
       }
-      gramSummary.innerHTML = `Найдено замечаний: <b>${currentGrammarIssues.length}</b> (нажмите на выделенный фрагмент в тексте, чтобы исправить)`;
+      gramSummary.innerHTML = prefix + 'Найдено замечаний: <b>' + currentGrammarIssues.length + '</b> (нажмите на выделенный фрагмент, чтобы исправить)' + suffix;
       let html = '', pos = 0;
       currentGrammarIssues.forEach((iss, idx) => {
         if (iss.offset < pos) return;
         html += escapeHtml(txt.slice(pos, iss.offset));
         const bad = txt.slice(iss.offset, iss.offset + iss.length);
-        html += `<span class="gram-err" data-gidx="${idx}" title="${escapeHtml(iss.message)}">${escapeHtml(bad)} <span class="gram-fix-hint">(${escapeHtml(iss.replacement)})</span></span>`;
+        html += '<span class="gram-err" data-gidx="' + idx + '" title="' + escapeHtml(iss.message) + '">' + escapeHtml(bad) + ' <span class="gram-fix-hint">(' + escapeHtml(iss.replacement) + ')</span></span>';
         pos = iss.offset + iss.length;
       });
       html += escapeHtml(txt.slice(pos));
@@ -2326,85 +2743,223 @@ m.id));
           const i = Number(el.dataset.gidx);
           const iss = currentGrammarIssues[i];
           if (!iss) return;
-          const curTxt = ta.value;
-          ta.value = curTxt.slice(0, iss.offset) + iss.replacement + curTxt.slice(iss.offset + iss.length);
-          state.editorText = ta.value; state.editorUpdatedAt = Date.now(); commitChange();
+          const curTxt = targetEl.value;
+          saveGrammarTargetText(curTxt.slice(0, iss.offset) + iss.replacement + curTxt.slice(iss.offset + iss.length));
           const delta = iss.replacement.length - iss.length;
           currentGrammarIssues.splice(i, 1);
           for (let j = i; j < currentGrammarIssues.length; j++) currentGrammarIssues[j].offset += delta;
-          renderAnnotatedGrammar();
+          renderAnnotatedGrammar(paneLabel, engineLabel);
         };
       });
     }
 
     document.getElementById('checkGrammarBtn').onclick = async () => {
-      const txt = ta.value;
-      if (!txt.trim()) { uiAlert('Введите или загрузите текст для проверки грамотности.', 'Проверка грамотности'); return; }
+      if (editorCompareOpen && c2 && (!c1.value.trim() && c2.value.trim() || document.activeElement === c2)) {
+        grammarTargetPane = 2;
+      } else {
+        grammarTargetPane = 1;
+      }
+      const targetEl = getGrammarTargetEl();
+      const txt = targetEl.value;
+      if (!txt.trim()) {
+        uiAlert('Введите или загрузите текст для проверки грамотности.', 'Проверка грамотности');
+        return;
+      }
       const btn = document.getElementById('checkGrammarBtn');
-      btn.disabled = true; btn.textContent = 'Проверяю...';
+      btn.disabled = true;
+      btn.textContent = 'Проверяю...';
       const res = await checkTextGrammarAll(txt);
-      btn.disabled = false; btn.textContent = 'Проверить грамотность';
+      btn.disabled = false;
+      btn.textContent = 'Проверить грамотность';
       currentGrammarIssues = res.issues;
       gramBox.style.display = 'flex';
-      renderAnnotatedGrammar();
-      gramSummary.innerHTML += ` • <span style="opacity:0.8;">${escapeHtml(res.engine)}</span>`;
+      const pLabel = editorCompareOpen ? (grammarTargetPane === 2 ? (state.editorFile2Name || 'Текст 2') : (state.editorFile1Name || 'Текст 1')) : '';
+      renderAnnotatedGrammar(pLabel, res.engine);
     };
 
     document.getElementById('fixAllGrammarBtn').onclick = () => {
       if (currentGrammarIssues.length === 0) return;
-      let txt = ta.value;
+      const targetEl = getGrammarTargetEl();
+      let txt = targetEl.value;
       for (let i = currentGrammarIssues.length - 1; i >= 0; i--) {
         const iss = currentGrammarIssues[i];
         txt = txt.slice(0, iss.offset) + iss.replacement + txt.slice(iss.offset + iss.length);
       }
-      ta.value = txt; state.editorText = txt; state.editorUpdatedAt = Date.now(); commitChange();
+      saveGrammarTargetText(txt);
       currentGrammarIssues = [];
-      renderAnnotatedGrammar();
+      const pLabel = editorCompareOpen ? (grammarTargetPane === 2 ? (state.editorFile2Name || 'Текст 2') : (state.editorFile1Name || 'Текст 1')) : '';
+      renderAnnotatedGrammar(pLabel, '');
     };
 
     document.getElementById('closeGrammarBtn').onclick = () => { gramBox.style.display = 'none'; };
   }
 
-  /* 4. ФАЙЛЫ */
+  /* 4. ФАЙЛЫ (формат папки с оригинальными бинарными файлами) */
+  function formatFileSizeBytes(bytes) {
+    const b = Number(bytes || 0);
+    if (b < 1024) return b + ' Б';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' КБ';
+    return (b / (1024 * 1024)).toFixed(2) + ' МБ';
+  }
+
+  function getFileBadgeStyle(filename) {
+    const ext = ((filename || '').split('.').pop() || '').toLowerCase();
+    if (ext === 'pdf') return { label: 'PDF', bg: '#fff0f0', color: '#d93838' };
+    if (ext === 'doc' || ext === 'docx') return { label: 'DOC', bg: '#eef4ff', color: '#2b6cb0' };
+    if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') return { label: 'XLS', bg: '#eaf9f1', color: '#1f8f58' };
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return { label: 'IMG', bg: '#f5eeff', color: '#7c3aed' };
+    if (['zip', 'rar', '7z'].includes(ext)) return { label: 'ZIP', bg: '#fff8e6', color: '#b7791f' };
+    if (['mp3', 'wav', 'ogg', 'm4a'].includes(ext)) return { label: 'AUD', bg: '#e6fffa', color: '#0d9488' };
+    if (['mp4', 'mov', 'avi', 'mkv'].includes(ext)) return { label: 'VID', bg: '#fdf2f8', color: '#be185d' };
+    const shortExt = ext ? ext.slice(0, 4).toUpperCase() : 'FILE';
+    return { label: shortExt, bg: '#f1f3f8', color: '#4f566b' };
+  }
+
+  async function resolveOriginalFileBlob(fNode) {
+    const idbKey = 'vault_blob_' + fNode.id;
+    let saved = await idbGet(idbKey);
+    if (saved instanceof Blob) return saved;
+    if (saved && saved.buf) {
+      return new Blob([saved.buf], { type: saved.type || fNode.mime || 'application/octet-stream' });
+    }
+    if (fNode.cloudSynced && ghToken && cloudPass) {
+      const decBuf = await downloadEncryptedFileFromCloud(fNode.id);
+      if (decBuf) {
+        const blob = new Blob([decBuf], { type: fNode.mime || 'application/octet-stream' });
+        await idbSet(idbKey, { buf: decBuf, type: blob.type });
+        return blob;
+      }
+    }
+    if (typeof fNode.text === 'string' && fNode.text !== '') {
+      return new Blob([fNode.text], { type: 'text/plain;charset=utf-8' });
+    }
+    return null;
+  }
+
   function renderFilesView(container, tabObj) {
-    container.innerHTML = `
-      <div class="section-head">
-        <h2 class="section-title">${escapeHtml(tabObj.name)}</h2>
-        <div class="section-tools">
-          <button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>
-          <button type="button" class="btn btn-primary btn-sm" id="addFileCardBtn">+ Загрузить файл</button>
-        </div>
-      </div>
-      <div class="board-area" id="filesBoard"></div>
-    `;
+    container.innerHTML = [
+      '<div class="section-head">',
+        '<h2 class="section-title">' + escapeHtml(tabObj.name) + '</h2>',
+        '<div class="section-tools">',
+          '<button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>',
+          '<button type="button" class="btn btn-primary btn-sm" id="addFileCardBtn">+ Добавить файл</button>',
+        '</div>',
+      '</div>',
+      '<div class="folder-grid" id="filesBoard"></div>'
+    ].join('');
+
     const jumpBtn = document.getElementById('jumpTabsBtn');
     if (jumpBtn) jumpBtn.onclick = () => document.getElementById('tabsCard').scrollIntoView({ behavior: 'smooth' });
     const board = document.getElementById('filesBoard');
-    if (state.filesNodes.length === 0) {
-      board.innerHTML = `<div style="grid-column:1/-1; text-align:center; color:#8d94a5; padding:32px;">Нажмите «+ Загрузить файл», чтобы добавить документ Word (.docx), PDF (.pdf), HTML (.html), Markdown (.md) или Блокнот (.txt).</div>`;
 
+    if (state.filesNodes.length === 0) {
+      board.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:#8d94a5; padding:32px;">Папка пуста. Нажмите «+ Добавить файл», чтобы сохранить любые файлы (до 25 МБ каждый) с шифрованием в облаке.</div>';
     } else {
       state.filesNodes.forEach(fNode => {
-        const card = document.createElement('div'); card.className = 'pin-card';
-        card.innerHTML = `<div class="pin-head"><input type="text" class="pin-title" value="${escapeHtml(fNode.title || 'Документ')}"><button type="button" class="msg-del" title="Удалить в Архив">×</button></div><textarea class="pin-text">${escapeHtml(fNode.text || '')}</textarea>`;
-        card.querySelector('.pin-title').oninput = (e) => { fNode.title = e.target.value; fNode.updatedAt = Date.now(); commitChange(); };
-        card.querySelector('.pin-text').oninput = (e) => { fNode.text = e.target.value; fNode.updatedAt = Date.now(); commitChange(); };
-        card.querySelector('.msg-del').onclick = () => {
-          sendToArchive({ kind: 'file', origId: fNode.id, sourceTabId: 'files', sourceLabel: 'Файлы', data: fNode });
-          markDeletedId(fNode.id); state.filesNodes = state.filesNodes.filter(x => x.id !== fNode.id);
-          commitChange(true); renderTabs(); renderFilesView(container, tabObj);
+        const badge = getFileBadgeStyle(fNode.title);
+        const tile = document.createElement('div');
+        tile.className = 'file-tile';
+        tile.title = 'Нажмите, чтобы открыть файл';
+
+        const sizeStr = fNode.size ? formatFileSizeBytes(fNode.size) : '';
+        const syncMark = fNode.cloudSynced ? ' • ☁' : '';
+        tile.innerHTML = [
+          '<button type="button" class="file-tile-del" title="Удалить">×</button>',
+          '<div class="file-tile-icon" style="background:' + badge.bg + '; color:' + badge.color + ';">' + escapeHtml(badge.label) + '</div>',
+          '<div class="file-tile-name">' + escapeHtml(fNode.title || 'Файл') + '</div>',
+          '<div class="file-tile-meta">' + escapeHtml(sizeStr + syncMark) + '</div>',
+          '<div class="file-tile-actions">',
+            '<button type="button" class="btn btn-sm dl-file-btn">Скачать</button>',
+          '</div>'
+        ].join('');
+
+        tile.onclick = async (e) => {
+          if (e.target.closest('button')) return;
+          const blob = await resolveOriginalFileBlob(fNode);
+          if (!blob) {
+            uiAlert('Файл ещё не загружен или недоступен на этом устройстве.', 'Открытие файла');
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+          const opened = isMobile ? null : window.open(url, '_blank');
+          if (!opened) {
+            const a = document.createElement('a');
+            a.href = url;
+
+            a.download = fNode.title || 'file';
+            a.click();
+          }
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
         };
 
-        board.appendChild(card);
+        tile.querySelector('.dl-file-btn').onclick = async (e) => {
+          e.stopPropagation();
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.textContent = 'Загрузка...';
+          const blob = await resolveOriginalFileBlob(fNode);
+          btn.disabled = false;
+          btn.textContent = 'Скачать';
+          if (!blob) {
+            uiAlert('Не удалось получить файл. Проверьте подключение к облаку.', 'Скачивание');
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fNode.title || 'file';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        };
+
+        tile.querySelector('.file-tile-del').onclick = async (e) => {
+          e.stopPropagation();
+          if (!await uiConfirm('Переместить файл «' + (fNode.title || 'Файл') + '» в Архив?', 'Удаление файла', 'Удалить', 'Отмена', true)) return;
+          sendToArchive({ kind: 'file', origId: fNode.id, sourceTabId: 'files', sourceLabel: 'Файлы', data: fNode });
+          markDeletedId(fNode.id);
+          state.filesNodes = state.filesNodes.filter(x => x.id !== fNode.id);
+          commitChange(true);
+          renderTabs();
+          renderFilesView(container, tabObj);
+        };
+
+
+        board.appendChild(tile);
       });
     }
+
     document.getElementById('addFileCardBtn').onclick = () => {
-      const inp = document.getElementById('vaultFileInput'); inp.value = '';
+      const inp = document.getElementById('vaultFileInput');
+      inp.value = '';
       inp.onchange = async () => {
-        const f = inp.files && inp.files[0]; if (!f) return;
-        const now = Date.now(), text = await extractTextFromFile(f);
-        state.filesNodes.push({ id: 'file_' + now, title: f.name, text, updatedAt: now });
-        commitChange(); renderTabs(); renderFilesView(container, tabObj);
+        const files = Array.from(inp.files || []);
+        if (files.length === 0) return;
+        const addBtn = document.getElementById('addFileCardBtn');
+        addBtn.disabled = true;
+        addBtn.textContent = 'Сохраняю...';
+        const MAX_BYTES = 25 * 1024 * 1024;
+        for (const f of files) {
+          if (f.size > MAX_BYTES) {
+            await uiAlert('Файл «' + f.name + '» превышает лимит 25 МБ и пропущен.', 'Превышен размер');
+            continue;
+          }
+          const now = Date.now();
+          const id = 'file_' + now + '_' + Math.random().toString(36).slice(2, 6);
+          const buf = await f.arrayBuffer();
+          const mime = f.type || 'application/octet-stream';
+          await idbSet('vault_blob_' + id, { buf, type: mime });
+          let synced = false;
+          if (ghToken && cloudPass) {
+            synced = await uploadEncryptedFileToCloud(id, buf);
+          }
+          state.filesNodes.push({ id, title: f.name, size: f.size, mime, cloudSynced: synced, updatedAt: now });
+        }
+        addBtn.disabled = false;
+        addBtn.textContent = '+ Добавить файл';
+        commitChange(true);
+        renderTabs();
+        renderFilesView(container, tabObj);
       };
       inp.click();
     };
@@ -2453,17 +3008,16 @@ m.id));
           const p2 = (document.getElementById('savePass2').value || '').trim();
           if (p1 !== p2) { errBox.textContent = 'Пароли не совпадают.'; errBox.style.display = 'block'; return; }
           const packed = await encryptVaultData(p1, []);
-          state.saveCipher = packed; state.saveVerifier = packed; state.saveUpdatedAt = Date.now();
-          saveSessionPass = p1; saveNodesCache = []; saveUnlocked = true; commitChange(); renderSaveView(container, tabObj);
+          state.saveCipher = packed; state.saveVerifier = packed; state.saveUpdatedAt = 1;
+          saveSessionPass = p1; saveNodesCache = []; saveUnlocked = true; commitChange(true); renderSaveView(container, tabObj);
         } else {
           try {
             const nodes = await decryptVaultData(p1, state.saveCipher || state.saveVerifier);
             saveSessionPass = p1; saveNodesCache = nodes; saveUnlocked = true;
-            const refreshed = await encryptVaultData(p1, nodes);
-            state.saveCipher = refreshed; state.saveVerifier = refreshed; state.saveUpdatedAt = Date.now();
-            commitChange(); renderSaveView(container, tabObj);
+            renderSaveView(container, tabObj);
           } catch (e) { errBox.textContent = 'Неверный мастер-пароль.'; errBox.style.display = 'block'; }
         }
+
       };
       return;
     }
@@ -2474,10 +3028,11 @@ m.id));
     `;
     const jumpBtn = document.getElementById('jumpTabsBtn');
     if (jumpBtn) jumpBtn.onclick = () => document.getElementById('tabsCard').scrollIntoView({ behavior: 'smooth' });
-    async function persistVault() {
+    async function persistVault(immediate = false) {
       const packed = await encryptVaultData(saveSessionPass, saveNodesCache);
-      state.saveCipher = packed; state.saveVerifier = packed; state.saveUpdatedAt = Date.now(); commitChange();
+      state.saveCipher = packed; state.saveVerifier = packed; state.saveUpdatedAt = nowSynced(); commitChange(immediate);
     }
+
     const board = document.getElementById('saveBoard');
     if (saveNodesCache.length === 0) {
       board.innerHTML = `<div style="grid-column:1/-1; text-align:center; color:#8d94a5; padding:32px;">Внутри сейфа пока пусто. Нажмите «+ Добавить запись».</div>`;
@@ -2579,7 +3134,14 @@ m.id));
     const emptyBtn = document.getElementById('emptyArchiveBtn');
     if (emptyBtn) emptyBtn.onclick = async () => {
       if (!await uiConfirm('Удалить все элементы из Архива без возможности восстановления?', 'Очистка архива', 'Удалить навсегда', 'Отмена', true)) return;
-      state.archiveItems.forEach(a => markDeletedId(a.id)); state.archiveItems = [];
+      for (const a of state.archiveItems) {
+        markDeletedId(a.id);
+        if (a.kind === 'file' && a.data && a.data.id) {
+          await idbDel('vault_blob_' + a.data.id);
+          if (a.data.cloudSynced) deleteEncryptedFileFromCloud(a.data.id);
+        }
+      }
+      state.archiveItems = [];
       commitChange(true); renderTabs(); renderArchiveView(container, tabObj);
     };
 
@@ -2593,21 +3155,26 @@ m.id));
       const head = document.createElement('div'); head.className = 'msg-head';
       head.innerHTML = `<div class="msg-meta"><span class="arch-source-badge">${escapeHtml(entry.sourceLabel || 'Раздел')}</span><span>Удалено: ${formatMsgDate(entry.deletedAt)}</span></div>`;
       const acts = document.createElement('div'); acts.className = 'msg-actions';
-      const restBtn = document.createElement('button'); restBtn.type = 'button'; restBtn.className = 'msg-act-btn restore'; restBtn.textContent = 'Восстановить';
-      restBtn.onclick = () => restoreFromArchive(entry.id);
       const permDelBtn = document.createElement('button'); permDelBtn.type = 'button'; permDelBtn.className = 'msg-del'; permDelBtn.textContent = '×';
       permDelBtn.onclick = async () => {
         if (!await uiConfirm('Удалить эту запись из Архива окончательно?', 'Удаление навсегда', 'Удалить', 'Отмена', true)) return;
-        markDeletedId(entry.id); state.archiveItems = state.archiveItems.filter(x => x.id !== entry.id);
+        markDeletedId(entry.id);
+        if (entry.kind === 'file' && entry.data && entry.data.id) {
+          await idbDel('vault_blob_' + entry.data.id);
+          if (entry.data.cloudSynced) deleteEncryptedFileFromCloud(entry.data.id);
+        }
+        state.archiveItems = state.archiveItems.filter(x => x.id !== entry.id);
         commitChange(true); renderTabs(); renderArchiveView(container, tabObj);
       };
 
-      acts.append(restBtn, permDelBtn); head.appendChild(acts);
+      acts.append(permDelBtn); head.appendChild(acts);
       const body = document.createElement('div'); body.className = 'msg-body';
       if (entry.kind === 'message') body.innerHTML = getMsgDisplayHtml(entry.data || {});
-      else if (entry.kind === 'map' || entry.kind === 'file') body.innerHTML = `<b>${escapeHtml((entry.data && entry.data.title) || 'Без названия')}</b><br>${escapeHtml((entry.data && entry.data.text) || '').replace(/\n/g, '<br>')}`;
+      else if (entry.kind === 'map') body.innerHTML = `<b>${escapeHtml((entry.data && entry.data.title) || 'Без названия')}</b><br>${escapeHtml((entry.data && entry.data.text) || '').replace(/\n/g, '<br>')}`;
+      else if (entry.kind === 'file') body.innerHTML = `<b>Файл: ${escapeHtml((entry.data && entry.data.title) || 'Без названия')}</b>${entry.data && entry.data.size ? ' (' + formatFileSizeBytes(entry.data.size) + ')' : ''}`;
       else if (entry.kind === 'editor') body.innerHTML = escapeHtml(((entry.data && entry.data.text) || '').slice(0, 600)).replace(/\n/g, '<br>');
       else if (entry.kind === 'tab') body.innerHTML = `<b>Удалённая вкладка: ${escapeHtml((entry.data && entry.data.tab && entry.data.tab.name) || 'Вкладка')}</b><br>Сообщений внутри: ${((entry.data && entry.data.messages) || []).length}`;
+
       card.append(head, body); feed.appendChild(card);
     });
   }
@@ -2647,13 +3214,20 @@ m.id));
         });
         state.mapNodes = []; activeMapTextId = null; state.mapDrawing = ''; state.mapDrawingUpdatedAt = Date.now();
       } else if (tabObj.type === 'editor') {
-        if (state.editorText.trim()) sendToArchive({ kind: 'editor', origId: 'editor_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор', data: { text: state.editorText } });
-        state.editorText = ''; state.editorUpdatedAt = Date.now();
+        const combined = [state.editorText, state.editorText2].filter(s => s && s.trim()).join('\n\n---\n\n');
+        if (combined) sendToArchive({ kind: 'editor', origId: 'editor_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор', data: { text: combined } });
+        state.editorText = ''; state.editorFile1Name = 'Файл 1';
+        state.editorText2 = ''; state.editorFile2Name = 'Файл 2';
+        state.editorUpdatedAt = Date.now();
       } else if (tabObj.type === 'files') {
-        state.filesNodes.forEach(n => { sendToArchive({ kind: 'file', origId: n.id, sourceTabId: 'files', sourceLabel: 'Файлы', data: n }); markDeletedId(n.id); });
-
+        for (const n of state.filesNodes) {
+          sendToArchive({ kind: 'file', origId: n.id, sourceTabId: 'files', sourceLabel: 'Файлы', data: n });
+          markDeletedId(n.id);
+        }
         state.filesNodes = [];
       } else if (tabObj.type === 'save') {
+
+
         if (!saveUnlocked) {
           await uiAlert('Сначала разблокируйте сейф Save мастер-паролем, чтобы очистить его.', 'Сейф заблокирован');
           return;
@@ -2667,7 +3241,8 @@ m.id));
 
       else if (tabObj.type === 'archive') { state.archiveItems.forEach(a => markDeletedId(a.id)); state.archiveItems = []; }
 
-      commitChange(); renderTabs(); renderActiveView();
+      commitChange(true); renderTabs(); renderActiveView();
+
     };
 
     const cloudModal = document.getElementById('cloudModal');
@@ -2691,8 +3266,140 @@ m.id));
         ? 'Подключено: ' + (ghRepo || DEFAULT_REPO_NAME) + ' (ключ и пароль скрыты)'
         : 'Облако не подключено (локальный режим)';
       tokenStatus.className = 'token-status-pill' + (isConfigured ? ' saved' : '');
+      const logoutRow = document.getElementById('logoutAllRow');
+      if (logoutRow) logoutRow.style.display = isConfigured ? 'flex' : 'none';
       cloudModal.classList.add('open');
     };
+
+    const changePassModal = document.getElementById('changePassModal');
+    const oldPassInp = document.getElementById('oldCloudPassInput');
+    const newPassInp = document.getElementById('newCloudPassInput');
+    const newPassConfirmInp = document.getElementById('newCloudPassConfirmInput');
+    const changePassMsg = document.getElementById('changePassMsg');
+
+    const bindPassEye = (btnId, inpEl, svgId) => {
+      const b = document.getElementById(btnId);
+      if (b && inpEl) {
+        b.onclick = () => {
+          const show = inpEl.type === 'password';
+          inpEl.type = show ? 'text' : 'password';
+          document.getElementById(svgId).innerHTML = eyeSvgHtml(show);
+        };
+      }
+    };
+    bindPassEye('toggleOldPassEye', oldPassInp, 'oldPassEyeSvg');
+    bindPassEye('toggleNewPassEye', newPassInp, 'newPassEyeSvg');
+    bindPassEye('toggleNewPassConfirmEye', newPassConfirmInp, 'newPassConfirmEyeSvg');
+
+    document.getElementById('changeCloudPassBtn').onclick = () => {
+      if (!ghToken || !cloudPass) return;
+      oldPassInp.value = ''; oldPassInp.type = 'password';
+      newPassInp.value = ''; newPassInp.type = 'password';
+      newPassConfirmInp.value = ''; newPassConfirmInp.type = 'password';
+      document.getElementById('oldPassEyeSvg').innerHTML = eyeSvgHtml(false);
+      document.getElementById('newPassEyeSvg').innerHTML = eyeSvgHtml(false);
+      document.getElementById('newPassConfirmEyeSvg').innerHTML = eyeSvgHtml(false);
+      changePassMsg.style.display = 'none';
+      cloudModal.classList.remove('open');
+      changePassModal.classList.add('open');
+    };
+
+    document.getElementById('cancelChangePassBtn').onclick = () => {
+      oldPassInp.value = '';
+      newPassInp.value = '';
+      newPassConfirmInp.value = '';
+      changePassModal.classList.remove('open');
+    };
+
+    document.getElementById('confirmChangePassBtn').onclick = async () => {
+      const curP = (oldPassInp.value || '').trim();
+      const nxtP = (newPassInp.value || '').trim();
+      const cnfP = (newPassConfirmInp.value || '').trim();
+      changePassMsg.style.display = 'none';
+
+      if (!curP || !nxtP || !cnfP) {
+        changePassMsg.textContent = 'Заполните все три поля пароля.';
+        changePassMsg.style.display = 'block';
+        return;
+      }
+      if (curP !== cloudPass) {
+        changePassMsg.textContent = 'Текущий пароль указан неверно.';
+        changePassMsg.style.display = 'block';
+        return;
+      }
+      if (nxtP !== cnfP) {
+        changePassMsg.textContent = 'Новый пароль и подтверждение не совпадают.';
+        changePassMsg.style.display = 'block';
+        return;
+      }
+      if (nxtP === curP) {
+        changePassMsg.textContent = 'Новый пароль должен отличаться от текущего.';
+        changePassMsg.style.display = 'block';
+        return;
+      }
+
+      const btn = document.getElementById('confirmChangePassBtn');
+      const cancelBtn = document.getElementById('cancelChangePassBtn');
+      btn.disabled = true;
+      cancelBtn.disabled = true;
+      btn.textContent = 'Перешифровка...';
+      syncInProgress = true;
+      try {
+        await reencryptAllCloudData(curP, nxtP, (statusText) => { btn.textContent = statusText; });
+        oldPassInp.value = '';
+        newPassInp.value = '';
+        newPassConfirmInp.value = '';
+        changePassModal.classList.remove('open');
+        setCloudBadge('online', 'Облако: ' + formatNowTime());
+        await uiAlert('Пароль облака успешно изменён. База данных и все загруженные файлы перешифрованы. На остальных устройствах введите новый пароль в окне «Облако».', 'Пароль изменён');
+      } catch (e) {
+        changePassMsg.textContent = 'Ошибка смены пароля: проверьте интернет и повторите попытку.';
+        changePassMsg.style.display = 'block';
+      } finally {
+        syncInProgress = false;
+        btn.disabled = false;
+        cancelBtn.disabled = false;
+        btn.textContent = 'Сменить пароль';
+      }
+    };
+
+
+    document.getElementById('logoutAllDevicesBtn').onclick = async () => {
+      if (!ghToken || !cloudPass) return;
+      const ok = await uiConfirm(
+        'Завершить сеанс на всех остальных устройствах? На других ПК и телефонах сотрутся токен, пароль и локальные данные, а текущее устройство останется в сети.',
+        'Выйти со всех устройств',
+        'Выйти везде',
+        'Отмена',
+        true
+      );
+      if (!ok) return;
+      const btn = document.getElementById('logoutAllDevicesBtn');
+      btn.disabled = true;
+      btn.textContent = 'Отправка команды...';
+      try {
+        const newEpoch = Math.max(nowSynced(), Number(state.sessionEpoch || 0) + 1);
+        state.sessionEpoch = newEpoch;
+        await saveSessionEpochEverywhere(newEpoch);
+        saveLocalState();
+        const synced = await syncWithCloud(true);
+        btn.disabled = false;
+        btn.textContent = 'Выйти со всех устройств';
+        if (synced) {
+          cloudModal.classList.remove('open');
+          await uiAlert('Команда выполнена. Все остальные подключённые устройства автоматически очистятся и перейдут в пустой локальный режим.', 'Готово');
+        } else {
+          modalMsg.textContent = 'Не удалось отправить команду в облако. Проверьте интернет и повторите.';
+          modalMsg.style.display = 'block';
+        }
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = 'Выйти со всех устройств';
+        modalMsg.textContent = 'Ошибка при обновлении сессии в облаке.';
+        modalMsg.style.display = 'block';
+      }
+    };
+
 
     document.getElementById('closeCloudModalBtn').onclick = () => {
       tokenInput.value = '';
@@ -2720,7 +3427,9 @@ m.id));
 
       if (valToken === '0') {
         await saveCloudConfigEverywhere('', DEFAULT_REPO_NAME, '');
+        await saveSessionEpochEverywhere(0);
         cloudConnected = false;
+
         initialRemotePulled = false;
         tokenInput.value = '';
         cloudPassInput.value = '';
@@ -2775,17 +3484,8 @@ m.id));
 
   async function init() {
     loadLocalState();
-    const idbFiles = await idbGet('hub_files_nodes_v1');
-    if (Array.isArray(idbFiles) && idbFiles.length > 0) {
-      const fMap = new Map(state.filesNodes.map(f => [f.id, f]));
-      idbFiles.forEach(f => {
-        if (!f || !f.id || state.deletedIds.includes(f.id)) return;
-        const prev = fMap.get(f.id);
-        if (!prev || Number(f.updatedAt || 0) >= Number(prev.updatedAt || 0)) fMap.set(f.id, f);
-      });
-      state.filesNodes = Array.from(fMap.values());
-    }
     await loadCloudConfigEverywhere(); setupGlobalEvents(); renderTabs(); renderActiveView();
+
 
     if (ghToken && cloudPass) await syncWithCloud(false); else setCloudBadge('local', 'Локальный режим');
     setInterval(() => { if (ghToken && cloudPass && !document.hidden) syncWithCloud(false); }, 5000);
