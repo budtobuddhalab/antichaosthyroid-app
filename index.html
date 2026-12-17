@@ -237,8 +237,17 @@
   }
   .tool-pill.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
   .tool-sep { width: 1px; height: 20px; background: #dce0ec; margin: 0 2px; }
-  .map-hint-bar { font-size: 12px; color: var(--muted); padding: 0 2px; }
+  .map-sheets-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .map-sheet-tab {
+    border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 9px;
+    padding: 4px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .map-sheet-tab.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+  .map-sheet-del { font-size: 13px; color: var(--muted); line-height: 1; padding: 0 2px; border-radius: 4px; }
+  .map-sheet-del:hover { color: var(--danger); background: rgba(0,0,0,0.06); }
   .map-canvas-wrap {
+
     position: relative; flex: 1; min-height: 440px; max-width: 100%; background: #fcfdff;
     background-image: radial-gradient(#d7dce8 1px, transparent 1px); background-size: 18px 18px;
     border: 1px solid var(--border); border-radius: 14px; overflow: auto;
@@ -604,8 +613,11 @@
   let mapBrushSize = 4;
   let mapFontSize = 18;
   let activeMapTextId = null;
+  let activeMapSheetId = 'sheet_1';
+  let mapZoom = 1;
 
   let editorCompareOpen = false;
+
 
 
   function runOfflineGrammarCheck(text) {
@@ -693,7 +705,9 @@
     mapNodes: [],
     mapDrawing: '',
     mapDrawingUpdatedAt: 0,
+    mapSheets: [],
     filesNodes: [],
+
     archiveItems: [],
     editorText: '',
     editorFile1Name: 'Файл 1',
@@ -929,7 +943,18 @@
     if (!Array.isArray(st.mapNodes)) st.mapNodes = [];
     if (typeof st.mapDrawing !== 'string') st.mapDrawing = '';
     st.mapDrawingUpdatedAt = Number(st.mapDrawingUpdatedAt || 0);
+    if (!Array.isArray(st.mapSheets)) st.mapSheets = [];
+    if (st.mapSheets.length === 0) {
+      st.mapSheets.push({
+        id: 'sheet_1',
+        name: 'Лист 1',
+        drawing: st.mapDrawing || '',
+        updatedAt: Math.max(1, st.mapDrawingUpdatedAt || 1)
+      });
+    }
+    st.mapNodes.forEach(n => { if (n && !n.sheetId) n.sheetId = st.mapSheets[0].id; });
     if (!Array.isArray(st.filesNodes)) st.filesNodes = [];
+
     if (!Array.isArray(st.archiveItems)) st.archiveItems = [];
     if (typeof st.editorText !== 'string') st.editorText = '';
     if (typeof st.editorFile1Name !== 'string' || !st.editorFile1Name.trim()) st.editorFile1Name = 'Файл 1';
@@ -1046,7 +1071,9 @@
       mapNodes: mergeNodes(remoteSt.mapNodes, localSt.mapNodes),
       mapDrawing: useLocalMapDraw ? localSt.mapDrawing : remoteSt.mapDrawing,
       mapDrawingUpdatedAt: Math.max(localSt.mapDrawingUpdatedAt, remoteSt.mapDrawingUpdatedAt),
+      mapSheets: mergeNodes(remoteSt.mapSheets, localSt.mapSheets),
       filesNodes: mergeNodes(remoteSt.filesNodes, localSt.filesNodes),
+
       archiveItems: mergeNodes(remoteSt.archiveItems, localSt.archiveItems, true).sort((a, b) => Number(b.deletedAt || 0) - Number(a.deletedAt || 0)),
       editorText: useLocalEditor ? localSt.editorText : remoteSt.editorText,
       editorFile1Name: useLocalEditor ? localSt.editorFile1Name : remoteSt.editorFile1Name,
@@ -1082,8 +1109,9 @@
     activeTab = 'main';
     state = {
       messages: [], deletedIds: [], deletedLog: {}, customTabs: [],
-      mapNodes: [], mapDrawing: '', mapDrawingUpdatedAt: 0,
+      mapNodes: [], mapDrawing: '', mapDrawingUpdatedAt: 0, mapSheets: [],
       filesNodes: [], archiveItems: [],
+
       editorText: '', editorFile1Name: 'Файл 1', editorText2: '', editorFile2Name: 'Файл 2', editorUpdatedAt: 0,
       saveCipher: null, saveVerifier: null, saveUpdatedAt: 0,
       sessionEpoch: 0, updatedAt: 0
@@ -1964,10 +1992,19 @@
     };
   }
 
-  /* 2. КАРТА: МАРКЕР + «Аа Текст» (КАК В ЯНДЕКС.СКРИНШОТАХ) */
+  /* 2. КАРТА: ЛИСТЫ, МАСШТАБ, МАРКЕР + «Аа Текст» */
   function renderMapView(container, tabObj, focusNodeId = null) {
+    if (!Array.isArray(state.mapSheets) || state.mapSheets.length === 0) {
+      state.mapSheets = [{ id: 'sheet_1', name: 'Лист 1', drawing: state.mapDrawing || '', updatedAt: Date.now() }];
+    }
+    if (!state.mapSheets.some(s => s.id === activeMapSheetId)) activeMapSheetId = state.mapSheets[0].id;
+    const curSheet = state.mapSheets.find(s => s.id === activeMapSheetId) || state.mapSheets[0];
+
     const colors = ['#1f2329', '#6c63ff', '#e55353', '#1fa968', '#f59e0b'];
     const fontSizes = [15, 18, 24];
+    const stageW = Math.round(1200 * mapZoom);
+    const stageH = Math.round(800 * mapZoom);
+
     container.innerHTML = `
       <div class="section-head">
         <h2 class="section-title">${escapeHtml(tabObj.name)}</h2>
@@ -1976,11 +2013,19 @@
           <button type="button" class="btn btn-sm" id="clearMapDrawBtn" style="color:var(--danger);">Очистить рисунок</button>
         </div>
       </div>
+      <div class="map-sheets-bar" id="mapSheetsBar">
+        ${state.mapSheets.map(s => `
+          <button type="button" class="map-sheet-tab ${s.id === curSheet.id ? 'active' : ''}" data-sheet-id="${s.id}">
+            <span>${escapeHtml(s.name)}</span>
+            ${state.mapSheets.length > 1 ? `<span class="map-sheet-del" data-del-sheet="${s.id}" title="Удалить лист">×</span>` : ''}
+          </button>
+        `).join('')}
+        <button type="button" class="btn btn-sm" id="addMapSheetBtn">+ Новый лист</button>
+      </div>
       <div class="map-toolbar">
         <button type="button" class="tool-pill ${mapDrawEnabled ? 'active' : ''}" id="toggleDrawModeBtn" style="${mapDrawEnabled ? 'background:var(--green-soft);border-color:var(--green);color:var(--green);' : 'background:var(--danger-soft);border-color:#f3c6c6;color:var(--danger);'}">${mapDrawEnabled ? 'Go' : 'Stop'}</button>
         <span class="tool-sep"></span>
         <button type="button" class="tool-pill ${mapTool === 'text' ? 'active' : ''}" id="toolTextBtn"><b>Аа</b> Текст</button>
-
         <button type="button" class="tool-pill ${mapTool === 'draw' ? 'active' : ''}" id="toolDrawBtn">Маркер</button>
         <button type="button" class="tool-pill ${mapTool === 'eraser' ? 'active' : ''}" id="toolEraserBtn">Ластик</button>
         <span class="tool-sep"></span>
@@ -1991,23 +2036,18 @@
           : `<button type="button" class="tool-pill ${mapTool === 'draw' && mapBrushSize === 3 ? 'active' : ''}" data-bsize="3">Тонко</button>
              <button type="button" class="tool-pill ${mapTool === 'draw' && mapBrushSize === 8 ? 'active' : ''}" data-bsize="8">Широко</button>`
         }
-      </div>
-      <div class="map-hint-bar">
-        ${!mapDrawEnabled
-          ? 'Режим «Stop»: поле заблокировано — экран можно свободно двигать пальцем. Нажмите «Go», чтобы рисовать или писать текст.'
-          : mapTool === 'text'
-            ? 'Режим «Go — Аа Текст»: нажмите в любое место поля, чтобы написать надпись поверх холста.'
-            : mapTool === 'eraser'
-              ? 'Режим «Go — Ластик»: проведите по линиям маркера, чтобы стереть их.'
-              : 'Режим «Go — Маркер»: рисуйте прямо на поле или выберите «Аа Текст» для надписей.'}
+        <span class="tool-sep"></span>
+        <button type="button" class="tool-pill" id="mapZoomOutBtn" title="Уменьшить">−</button>
+        <button type="button" class="tool-pill" id="mapZoomResetBtn" title="Масштаб 100%">${Math.round(mapZoom * 100)}%</button>
+        <button type="button" class="tool-pill" id="mapZoomInBtn" title="Увеличить">+</button>
       </div>
       <div class="map-canvas-wrap" id="mapCanvasWrap">
-        <div class="map-stage ${mapDrawEnabled && mapTool === 'text' ? 'text-cursor' : ''}" id="mapStage">
-          <canvas id="mapDrawCanvas" class="${mapDrawEnabled && mapTool !== 'text' ? 'draw-active' : ''}" width="1200" height="800"></canvas>
-
+        <div class="map-stage ${mapDrawEnabled && mapTool === 'text' ? 'text-cursor' : ''}" id="mapStage" style="width:${stageW}px; height:${stageH}px;">
+          <canvas id="mapDrawCanvas" class="${mapDrawEnabled && mapTool !== 'text' ? 'draw-active' : ''}" width="1200" height="800" style="width:${stageW}px; height:${stageH}px;"></canvas>
         </div>
       </div>
     `;
+
 
     const jumpBtn = document.getElementById('jumpTabsBtn');
     if (jumpBtn) jumpBtn.onclick = () => document.getElementById('tabsCard').scrollIntoView({ behavior: 'smooth' });
@@ -2017,11 +2057,12 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    if (state.mapDrawing) {
+    if (curSheet.drawing) {
       const img = new Image();
       img.onload = () => ctx.drawImage(img, 0, 0);
-      img.src = state.mapDrawing;
+      img.src = curSheet.drawing;
     }
+
 
     let isDrawing = false, lastX = 0, lastY = 0;
     function getCanvasCoords(e) {
@@ -2053,6 +2094,7 @@
         const newId = 'map_' + now + '_' + Math.random().toString(36).slice(2, 5);
         state.mapNodes.push({
           id: newId,
+          sheetId: curSheet.id,
           title: '',
           text: '',
           color: mapBrushColor,
@@ -2061,6 +2103,7 @@
           y: Math.max(8, Math.min(760, Math.round(pt.y - Math.round(mapFontSize * 0.65)))),
           updatedAt: now
         });
+
         activeMapTextId = newId;
         commitChange();
         renderTabs();
@@ -2098,14 +2141,98 @@
     function finishStroke() {
       if (!isDrawing) return;
       isDrawing = false;
-      state.mapDrawing = canvas.toDataURL('image/png');
-      state.mapDrawingUpdatedAt = Date.now();
+      curSheet.drawing = canvas.toDataURL('image/png');
+      curSheet.updatedAt = Date.now();
+      if (curSheet.id === 'sheet_1') {
+        state.mapDrawing = curSheet.drawing;
+        state.mapDrawingUpdatedAt = curSheet.updatedAt;
+      }
       commitChange();
     }
     canvas.addEventListener('pointerup', finishStroke);
     canvas.addEventListener('pointercancel', finishStroke);
 
+    container.querySelectorAll('.map-sheet-tab').forEach(btn => {
+      btn.onclick = (e) => {
+        if (e.target.closest('.map-sheet-del')) return;
+        activeMapSheetId = btn.dataset.sheetId;
+        activeMapTextId = null;
+        renderMapView(container, tabObj);
+      };
+    });
+    container.querySelectorAll('.map-sheet-del').forEach(delEl => {
+      delEl.onclick = async (e) => {
+        e.stopPropagation();
+        const delId = delEl.dataset.delSheet;
+        const targetSh = state.mapSheets.find(s => s.id === delId);
+        if (!targetSh || state.mapSheets.length <= 1) return;
+        if (!await uiConfirm('Удалить «' + targetSh.name + '» и его содержимое?', 'Удаление листа', 'Удалить', 'Отмена', true)) return;
+        markDeletedId(delId);
+        state.mapNodes.filter(n => n.sheetId === delId).forEach(n => {
+          if ((n.text || n.title || '').trim()) {
+            sendToArchive({ kind: 'map', origId: n.id, sourceTabId: 'map', sourceLabel: 'Карта (' + targetSh.name + ')', data: Object.assign({}, n, { title: 'Надпись на Карте' }) });
+          }
+          markDeletedId(n.id);
+        });
+        state.mapNodes = state.mapNodes.filter(n => n.sheetId !== delId);
+        state.mapSheets = state.mapSheets.filter(s => s.id !== delId);
+        if (activeMapSheetId === delId) activeMapSheetId = state.mapSheets[0].id;
+        commitChange(true);
+        renderTabs();
+        renderMapView(container, tabObj);
+      };
+    });
+    document.getElementById('addMapSheetBtn').onclick = () => {
+      const num = state.mapSheets.length + 1;
+      const newId = 'sheet_' + Date.now();
+      state.mapSheets.push({ id: newId, name: 'Лист ' + num, drawing: '', updatedAt: Date.now() });
+      activeMapSheetId = newId;
+      activeMapTextId = null;
+      commitChange(true);
+      renderMapView(container, tabObj);
+    };
+
+    const applyMapZoom = (nextZ) => {
+      mapZoom = Math.max(0.3, Math.min(2, Math.round(nextZ * 100) / 100));
+      renderMapView(container, tabObj);
+    };
+    document.getElementById('mapZoomOutBtn').onclick = () => applyMapZoom(mapZoom - 0.15);
+    document.getElementById('mapZoomResetBtn').onclick = () => applyMapZoom(1);
+    document.getElementById('mapZoomInBtn').onclick = () => applyMapZoom(mapZoom + 0.15);
+
+    const wrapEl = document.getElementById('mapCanvasWrap');
+    let pinchStartDist = 0, pinchStartZoom = 1;
+    wrapEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        pinchStartZoom = mapZoom;
+      }
+    }, { passive: true });
+    wrapEl.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        const curDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        const ratio = curDist / pinchStartDist;
+        const nextZ = Math.max(0.3, Math.min(2, pinchStartZoom * ratio));
+        const stEl = document.getElementById('mapStage');
+        const cvEl = document.getElementById('mapDrawCanvas');
+        if (stEl && cvEl) {
+          stEl.style.width = Math.round(1200 * nextZ) + 'px';
+          stEl.style.height = Math.round(800 * nextZ) + 'px';
+          cvEl.style.width = stEl.style.width;
+          cvEl.style.height = stEl.style.height;
+        }
+        mapZoom = Math.round(nextZ * 100) / 100;
+      }
+    }, { passive: true });
+    wrapEl.addEventListener('touchend', () => {
+      if (pinchStartDist > 0) {
+        pinchStartDist = 0;
+        renderMapView(container, tabObj);
+      }
+    });
+
     document.getElementById('toggleDrawModeBtn').onclick = () => {
+
       mapDrawEnabled = !mapDrawEnabled;
       activeMapTextId = null;
       renderMapView(container, tabObj);
@@ -2146,24 +2273,28 @@
     });
 
     document.getElementById('clearMapDrawBtn').onclick = async () => {
-      if (!await uiConfirm('Очистить нарисованные маркером линии на Карте?', 'Очистка рисунка', 'Очистить', 'Отмена', true)) return;
+      if (!await uiConfirm('Очистить нарисованные маркером линии на текущем листе?', 'Очистка рисунка', 'Очистить', 'Отмена', true)) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      state.mapDrawing = '';
-      state.mapDrawingUpdatedAt = Date.now();
+      curSheet.drawing = '';
+      curSheet.updatedAt = Date.now();
+      if (curSheet.id === 'sheet_1') {
+        state.mapDrawing = '';
+        state.mapDrawingUpdatedAt = curSheet.updatedAt;
+      }
       commitChange();
     };
 
-    /* Отрисовка прозрачных текстовых надписей поверх поля */
+    /* Отрисовка прозрачных текстовых надписей текущего листа поверх поля */
     const stage = document.getElementById('mapStage');
-    state.mapNodes.forEach((node, idx) => {
+    state.mapNodes.filter(n => (n.sheetId || 'sheet_1') === curSheet.id).forEach((node, idx) => {
       if (typeof node.x !== 'number') node.x = 30 + (idx % 4) * 230;
       if (typeof node.y !== 'number') node.y = 30 + Math.floor(idx / 4) * 90;
       const displayTxt = node.text || node.title || '';
 
       const item = document.createElement('div');
       item.className = 'map-text-item' + (activeMapTextId === node.id ? ' editing' : '');
-      item.style.left = node.x + 'px';
-      item.style.top = node.y + 'px';
+      item.style.left = Math.round(node.x * mapZoom) + 'px';
+      item.style.top = Math.round(node.y * mapZoom) + 'px';
 
       const ctrl = document.createElement('div');
       ctrl.className = 'map-text-ctrl';
@@ -2173,8 +2304,9 @@
       editable.className = 'map-text-editable';
       editable.contentEditable = 'true';
       editable.style.color = node.color || '#1f2329';
-      editable.style.fontSize = (node.fontSize || 18) + 'px';
+      editable.style.fontSize = Math.max(10, Math.round((node.fontSize || 18) * mapZoom)) + 'px';
       editable.innerText = displayTxt;
+
 
       editable.onfocus = () => {
         activeMapTextId = node.id;
@@ -2222,11 +2354,12 @@
       });
       handle.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        node.x = Math.max(0, Math.min(1120, origX + (e.clientX - startX)));
-        node.y = Math.max(0, Math.min(760, origY + (e.clientY - startY)));
-        item.style.left = node.x + 'px';
-        item.style.top = node.y + 'px';
+        node.x = Math.max(0, Math.min(1120, origX + Math.round((e.clientX - startX) / mapZoom)));
+        node.y = Math.max(0, Math.min(760, origY + Math.round((e.clientY - startY) / mapZoom)));
+        item.style.left = Math.round(node.x * mapZoom) + 'px';
+        item.style.top = Math.round(node.y * mapZoom) + 'px';
       });
+
       handle.addEventListener('pointerup', () => {
         if (!dragging) return;
         dragging = false; node.updatedAt = Date.now(); commitChange();
