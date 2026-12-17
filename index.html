@@ -2178,16 +2178,19 @@
 
       editable.onblur = () => {
         setTimeout(() => {
+          if (!state.mapNodes.some(x => x.id === node.id)) return;
           item.classList.remove('editing');
           if (!(editable.innerText || '').trim()) {
+            markDeletedId(node.id);
             state.mapNodes = state.mapNodes.filter(x => x.id !== node.id);
             if (activeMapTextId === node.id) activeMapTextId = null;
-            commitChange();
+            commitChange(true);
             renderTabs();
             item.remove();
           }
         }, 120);
       };
+
 
       editable.onkeydown = (e) => {
         if (e.key === 'Escape') {
@@ -2219,16 +2222,18 @@
 
       delBtn.onmousedown = (e) => e.preventDefault();
       delBtn.onclick = (e) => {
+        e.preventDefault();
         e.stopPropagation();
-        if ((node.text || node.title || '').trim()) {
-          sendToArchive({ kind: 'map', origId: node.id, sourceTabId: 'map', sourceLabel: 'Карта', data: Object.assign({}, node, { title: 'Надпись на Карте' }) });
-          markDeletedId(node.id);
+        const rawTxt = (editable.innerText || node.text || node.title || '').trim();
+        markDeletedId(node.id);
+        if (rawTxt) {
+          sendToArchive({ kind: 'map', origId: node.id, sourceTabId: 'map', sourceLabel: 'Карта', data: Object.assign({}, node, { text: rawTxt, title: 'Надпись на Карте' }) });
         }
         state.mapNodes = state.mapNodes.filter(x => x.id !== node.id);
         if (activeMapTextId === node.id) activeMapTextId = null;
         commitChange(true); renderTabs(); renderMapView(container, tabObj);
-
       };
+
 
       item.append(ctrl, editable);
       stage.appendChild(item);
@@ -3506,15 +3511,8 @@
       }
     };
 
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', () => {
-        const active = document.activeElement;
-        if (active && (active.id === 'composerInput' || active.tagName === 'TEXTAREA' || active.tagName === 'INPUT')) {
-          setTimeout(() => active.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
-        }
-      });
-    }
   }
+
 
   async function init() {
     loadLocalState();
