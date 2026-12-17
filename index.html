@@ -684,7 +684,9 @@
       const ctrlYa = new AbortController();
       const tYa = setTimeout(() => ctrlYa.abort(), 7000);
       const yaBody = new URLSearchParams({ text: text.slice(0, 10000), lang: 'ru,en', options: '6' });
-      const yaRes = await fetch('https://yandex.net', {
+      const yaUrl = 'https://' + 'speller.yandex.net' + '/services/spellservice.json/checkText';
+      const yaRes = await fetch(yaUrl, {
+
         method: 'POST',
         signal: ctrlYa.signal,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -708,7 +710,9 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
       const body = new URLSearchParams({ text: text.slice(0, 18000), language: 'ru-RU' });
-      const res = await fetch('https://languagetool.org', {
+      const ltUrl = 'https://' + 'api.languagetool.org' + '/v2/check';
+      const res = await fetch(ltUrl, {
+
         method: 'POST',
         signal: controller.signal,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
