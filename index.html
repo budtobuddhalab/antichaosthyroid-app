@@ -2811,15 +2811,32 @@
         saveToFilesBtn.textContent = 'Сохраняю...';
         const plainText = c1.value || '';
         const encoder = new TextEncoder();
-        const bytes = encoder.encode(plainText);
-        const buf = bytes.buffer;
-        const mime = 'text/plain;charset=utf-8';
+        const origTitle = targetNode.title || 'Файл.txt';
+        const origExt = getFileExt(origTitle);
+        const convertToWord = ['docx', 'doc', 'pdf'].includes(origExt);
 
+        let bytes, mime, nextTitle = origTitle;
+        if (convertToWord) {
+          const wordBody = escapeHtml(plainText).replace(/\r?\n/g, '<br>');
+          const docHtml = '\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"></head><body>' + wordBody + '</body></html>';
+          bytes = encoder.encode(docHtml);
+          mime = 'application/msword;charset=utf-8';
+          nextTitle = origTitle.replace(/\.(docx|doc|pdf)$/i, '') + '.doc';
+          state.editorFile1Name = nextTitle;
+          const lbl1 = document.getElementById('cmpName1');
+          if (lbl1) lbl1.textContent = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + nextTitle;
+        } else {
+          bytes = encoder.encode(plainText);
+          mime = origExt === 'html' || origExt === 'htm' ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
+        }
+
+        const buf = bytes.buffer;
         await idbSet('vault_blob_' + targetNode.id, { buf, type: mime });
         let synced = false;
         if (ghToken && cloudPass) {
           synced = await uploadEncryptedFileToCloud(targetNode.id, buf);
         }
+        targetNode.title = nextTitle;
         targetNode.size = bytes.byteLength;
         targetNode.mime = mime;
         targetNode.text = plainText;
@@ -2834,7 +2851,7 @@
         saveToFilesBtn.textContent = 'Сохранить в ФайлыХаб';
         commitChange(true);
         renderTabs();
-        await uiAlert('Изменения сохранены в файл «' + (targetNode.title || 'Файл') + '» в разделе «Файлы».', 'Сохранено');
+        await uiAlert('Изменения сохранены в файл «' + nextTitle + '» в разделе «Файлы».', 'Сохранено');
       };
     }
 
