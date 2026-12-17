@@ -161,6 +161,19 @@
     display: flex; flex-direction: column; gap: 6px; position: relative; transition: 0.15s ease;
   }
   .msg-card.editing-target { border-color: var(--primary); background: #f5f4ff; }
+  .msg-card.selected-target { border-color: var(--primary); background: #f2f1ff; }
+  .msg-select-dot {
+    width: 19px; height: 19px; border-radius: 50%; border: 2px solid #b9c0d4; background: #fff;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    padding: 0; flex-shrink: 0; transition: 0.15s ease;
+  }
+  .msg-select-dot:hover { border-color: var(--primary); }
+  .msg-select-dot.checked { border-color: var(--primary); background: var(--primary); }
+  .msg-select-dot.checked::after {
+    content: ""; width: 7px; height: 4px; border-left: 2px solid #fff; border-bottom: 2px solid #fff;
+    transform: rotate(-45deg) translateY(-1px);
+  }
+
   .msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
   .msg-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .msg-edited-tag { font-size: 11px; font-style: italic; color: #8b92a6; }
@@ -572,7 +585,9 @@
   let saveSessionPass = '';
   let saveNodesCache = [];
   let editingMsgId = null;
+  let selectedMsgIds = new Set();
   let pushDebounceTimer = null;
+
   let serverClockOffsetMs = 0;
   const nowSynced = () => Date.now() + serverClockOffsetMs;
 
@@ -1543,7 +1558,9 @@
 
       btn.onclick = () => {
         editingMsgId = null;
+        selectedMsgIds.clear();
         if (searchQuery) {
+
           searchQuery = '';
           document.getElementById('searchInput').value = '';
           document.getElementById('searchClearBtn').classList.remove('visible');
@@ -1774,6 +1791,11 @@
     if (editingMsgId && !state.messages.some(m => m.id === editingMsgId)) editingMsgId = null;
 
     const items = state.messages.filter(m => m.tab === tabObj.id);
+    const validIds = new Set(items.map(m => m.id));
+    for (const id of Array.from(selectedMsgIds)) {
+      if (!validIds.has(id)) selectedMsgIds.delete(id);
+    }
+    const selCount = selectedMsgIds.size;
     const chatTabs = getAllTabs().filter(t => t.type === 'chat');
     const editingMsg = editingMsgId ? state.messages.find(m => m.id === editingMsgId) : null;
 
@@ -1782,7 +1804,8 @@
         <h2 class="section-title">${escapeHtml(tabObj.name)}</h2>
         <div class="section-tools">
           <button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>
-          <button type="button" class="btn btn-sm" id="exportChatWordBtn">В Word</button>
+          ${selCount > 0 ? `<button type="button" class="btn btn-sm" id="clearSelectMsgsBtn">Снять выбор (${selCount})</button>` : ''}
+          <button type="button" class="btn btn-sm ${selCount > 0 ? 'btn-primary' : ''}" id="exportChatWordBtn">${selCount > 0 ? 'В Word (' + selCount + ')' : 'В Word'}</button>
         </div>
       </div>
       <div class="fmt-bar">
@@ -1808,14 +1831,21 @@
       feed.innerHTML = `<div style="text-align:center; color:#8d94a5; padding:28px 12px; font-size:14px;">Пока пусто. Напишите первую заметку ниже.</div>`;
     } else {
       items.forEach(m => {
+        const isSelected = selectedMsgIds.has(m.id);
         const card = document.createElement('div');
-        card.className = 'msg-card' + (editingMsgId === m.id ? ' editing-target' : '');
+        card.className = 'msg-card' + (editingMsgId === m.id ? ' editing-target' : '') + (isSelected ? ' selected-target' : '');
         card.draggable = true;
         card.ondragstart = (e) => e.dataTransfer.setData('text/plain', m.id);
 
         const head = document.createElement('div'); head.className = 'msg-head';
         const meta = document.createElement('div'); meta.className = 'msg-meta';
-        meta.innerHTML = `<span class="drag-dots">⋮⋮</span><span>${formatMsgDate(m.ts)}</span>${m.edited ? ' <span class="msg-edited-tag">изменено</span>' : ''}`;
+        meta.innerHTML = `<button type="button" class="msg-select-dot ${isSelected ? 'checked' : ''}" title="Выделить сообщение"></button><span class="drag-dots">⋮⋮</span><span>${formatMsgDate(m.ts)}</span>${m.edited ? ' <span class="msg-edited-tag">изменено</span>' : ''}`;
+        meta.querySelector('.msg-select-dot').onclick = (e) => {
+          e.stopPropagation();
+          if (selectedMsgIds.has(m.id)) selectedMsgIds.delete(m.id);
+          else selectedMsgIds.add(m.id);
+          renderChatView(container, tabObj, true);
+        };
 
         const acts = document.createElement('div'); acts.className = 'msg-actions';
         const copyBtn = document.createElement('button'); copyBtn.type = 'button'; copyBtn.className = 'msg-act-btn'; copyBtn.textContent = 'Копировать';
@@ -1848,11 +1878,11 @@
         const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'msg-del'; delBtn.textContent = '×';
         delBtn.onclick = () => {
           if (editingMsgId === m.id) editingMsgId = null;
+          selectedMsgIds.delete(m.id);
           sendToArchive({ kind: 'message', origId: m.id, sourceTabId: m.tab, sourceLabel: tabObj.name, data: m });
           markDeletedId(m.id);
           state.messages = state.messages.filter(x => x.id !== m.id);
           commitChange(true); renderTabs(); renderActiveView(true);
-
         };
 
         acts.append(copyBtn, editBtn, sel, delBtn);
@@ -1865,11 +1895,15 @@
     feed.scrollTop = preserveScroll ? prevScrollTop : feed.scrollHeight;
     const cancelEditBtn = document.getElementById('cancelEditBtn');
     if (cancelEditBtn) cancelEditBtn.onclick = () => { editingMsgId = null; renderChatView(container, tabObj, true); };
+    const clearSelectBtn = document.getElementById('clearSelectMsgsBtn');
+    if (clearSelectBtn) clearSelectBtn.onclick = () => { selectedMsgIds.clear(); renderChatView(container, tabObj, true); };
     const jumpBtn = document.getElementById('jumpTabsBtn');
     if (jumpBtn) jumpBtn.onclick = () => document.getElementById('tabsCard').scrollIntoView({ behavior: 'smooth' });
     document.getElementById('exportChatWordBtn').onclick = () => {
-      downloadWordDoc(tabObj.name + '.doc', `<h2>${escapeHtml(tabObj.name)}</h2>` + items.map(m => `<p><b>[${formatMsgDate(m.ts)}]</b><br>${getMsgDisplayHtml(m)}</p>`).join('<hr>'));
+      const exportList = selectedMsgIds.size > 0 ? items.filter(m => selectedMsgIds.has(m.id)) : items;
+      downloadWordDoc(tabObj.name + '.doc', `<h2>${escapeHtml(tabObj.name)}</h2>` + exportList.map(m => `<p><b>[${formatMsgDate(m.ts)}]</b><br>${getMsgDisplayHtml(m)}</p>`).join('<hr>'));
     };
+
 
     container.querySelectorAll('.fmt-btn[data-cmd]').forEach(b => {
       b.onclick = () => { document.getElementById('composerInput').focus(); document.execCommand(b.dataset.cmd, false, null); };
