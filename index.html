@@ -672,11 +672,25 @@
   async function checkTextGrammarAll(text) {
     let issues = [];
     const enginesUsed = [];
-    const addIssue = (offset, length, message, repsArr) => {
-      const cleanReps = Array.from(new Set((repsArr || []).map(s => String(s || '').trim()).filter(Boolean)));
-      if (length <= 0 || cleanReps.length === 0) return;
+    const matchCase = (origWord, repWord) => {
+      if (!origWord || !repWord) return repWord;
+      const firstOrig = origWord[0];
+      if (firstOrig === firstOrig.toLowerCase() && firstOrig !== firstOrig.toUpperCase()) {
+        return repWord[0].toLowerCase() + repWord.slice(1);
+      }
+      if (firstOrig === firstOrig.toUpperCase() && firstOrig !== firstOrig.toLowerCase()) {
+        return repWord[0].toUpperCase() + repWord.slice(1);
+      }
+      return repWord;
+    };
+    const addIssue = (offset, length, message, rawRep) => {
+      const rep = String(rawRep || '').trim();
+      if (length <= 0 || !rep) return;
+      const origSlice = text.slice(offset, offset + length);
+      const fixedRep = matchCase(origSlice, rep);
+      if (fixedRep === origSlice) return;
       if (!issues.some(x => Math.max(x.offset, offset) < Math.min(x.offset + x.length, offset + length))) {
-        issues.push({ offset, length, message: message || 'Возможная ошибка', replacement: cleanReps[0], replacements: cleanReps.slice(0, 6) });
+        issues.push({ offset, length, message: message || 'Орфография', replacement: fixedRep });
       }
     };
 
@@ -686,7 +700,6 @@
       const yaBody = new URLSearchParams({ text: text.slice(0, 10000), lang: 'ru,en', options: '6' });
       const yaUrl = 'https://' + 'speller.yandex.net' + '/services/spellservice.json/checkText';
       const yaRes = await fetch(yaUrl, {
-
         method: 'POST',
         signal: ctrlYa.signal,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -699,34 +712,7 @@
           enginesUsed.push('Яндекс.Спеллер');
           yaData.forEach(item => {
             if (item && Array.isArray(item.s) && item.s.length > 0) {
-              addIssue(Number(item.pos), Number(item.len), 'Орфография', item.s);
-            }
-          });
-        }
-      }
-    } catch (e) {}
-
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      const body = new URLSearchParams({ text: text.slice(0, 18000), language: 'ru-RU' });
-      const ltUrl = 'https://' + 'api.languagetool.org' + '/v2/check';
-      const res = await fetch(ltUrl, {
-
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body
-      });
-      clearTimeout(timer);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && Array.isArray(data.matches)) {
-          enginesUsed.push('Грамматика');
-          data.matches.forEach(mt => {
-            const reps = (mt.replacements || []).map(r => r && r.value).filter(Boolean);
-            if (reps.length > 0 && mt.length > 0) {
-              addIssue(mt.offset, mt.length, mt.message || 'Грамматика', reps);
+              addIssue(Number(item.pos), Number(item.len), 'Орфография', item.s[0]);
             }
           });
         }
@@ -735,7 +721,7 @@
 
     const localIssues = runOfflineGrammarCheck(text);
     localIssues.forEach(loc => {
-      addIssue(loc.offset, loc.length, loc.message, [loc.replacement]);
+      addIssue(loc.offset, loc.length, loc.message, loc.replacement);
     });
     if (enginesUsed.length === 0) enginesUsed.push('Локальные правила');
     issues.sort((a, b) => a.offset - b.offset);
@@ -2998,65 +2984,16 @@
       inlineEl.innerHTML = html;
 
       inlineEl.querySelectorAll('.gram-err').forEach(el => {
-        el.onclick = (e) => {
-          e.stopPropagation();
-          closeGramChoicePop();
+        el.onclick = () => {
           const i = Number(el.dataset.gidx);
           const iss = currentGrammarIssues[i];
           if (!iss) return;
-
-          const applyChoice = (chosenWord) => {
-            closeGramChoicePop();
-            if (chosenWord !== null) {
-              const curTxt = targetEl.value;
-              saveGrammarTargetText(curTxt.slice(0, iss.offset) + chosenWord + curTxt.slice(iss.offset + iss.length));
-              const delta = chosenWord.length - iss.length;
-              currentGrammarIssues.splice(i, 1);
-              for (let j = i; j < currentGrammarIssues.length; j++) currentGrammarIssues[j].offset += delta;
-            } else {
-              currentGrammarIssues.splice(i, 1);
-            }
-            renderAnnotatedGrammar(paneLabel, engineLabel);
-          };
-
-          const opts = Array.isArray(iss.replacements) && iss.replacements.length > 0 ? iss.replacements : [iss.replacement];
-          const pop = document.createElement('div');
-          pop.id = 'gramChoicePop';
-          pop.className = 'gram-choice-pop';
-          pop.innerHTML = '<div class="gram-choice-title">' + escapeHtml(iss.message || 'Выберите замену') + '</div>';
-
-          opts.forEach(optWord => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'gram-choice-btn';
-            b.textContent = optWord;
-            b.onclick = (ev) => { ev.stopPropagation(); applyChoice(optWord); };
-            pop.appendChild(b);
-          });
-
-          const skipBtn = document.createElement('button');
-          skipBtn.type = 'button';
-          skipBtn.className = 'gram-choice-btn skip';
-          skipBtn.textContent = 'Пропустить (оставить как есть)';
-          skipBtn.onclick = (ev) => { ev.stopPropagation(); applyChoice(null); };
-          pop.appendChild(skipBtn);
-
-          document.body.appendChild(pop);
-          const rect = el.getBoundingClientRect();
-          const left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, rect.left));
-          const top = (rect.bottom + pop.offsetHeight + 8 <= window.innerHeight) ? rect.bottom + 6 : Math.max(8, rect.top - pop.offsetHeight - 6);
-          pop.style.left = left + 'px';
-          pop.style.top = top + 'px';
-
-          setTimeout(() => {
-            const onDocClick = (ev) => {
-              if (!pop.contains(ev.target)) {
-                closeGramChoicePop();
-                document.removeEventListener('click', onDocClick);
-              }
-            };
-            document.addEventListener('click', onDocClick);
-          }, 10);
+          const curTxt = targetEl.value;
+          saveGrammarTargetText(curTxt.slice(0, iss.offset) + iss.replacement + curTxt.slice(iss.offset + iss.length));
+          const delta = iss.replacement.length - iss.length;
+          currentGrammarIssues.splice(i, 1);
+          for (let j = i; j < currentGrammarIssues.length; j++) currentGrammarIssues[j].offset += delta;
+          renderAnnotatedGrammar(paneLabel, engineLabel);
         };
       });
     }
