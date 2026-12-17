@@ -409,6 +409,19 @@
   .gram-err { background: #ffe4e6; border-bottom: 2px solid var(--danger); border-radius: 4px; padding: 1px 4px; cursor: pointer; display: inline; transition: 0.12s ease; }
   .gram-err:hover { background: #fecdd3; }
   .gram-fix-hint { color: #15803d; font-weight: 700; font-size: 12px; }
+  .gram-choice-pop {
+    position: fixed; z-index: 1200; background: #fff; border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: 0 10px 28px rgba(15, 20, 40, 0.18); padding: 8px;
+    display: flex; flex-direction: column; gap: 5px; min-width: 190px; max-width: 280px;
+  }
+  .gram-choice-title { font-size: 11.5px; color: var(--muted); padding: 0 4px 2px 4px; border-bottom: 1px solid #f0f2f7; }
+  .gram-choice-btn {
+    border: 1px solid var(--border); background: #fafbfe; color: var(--text); border-radius: 8px;
+    padding: 5px 9px; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; font-family: inherit;
+  }
+  .gram-choice-btn:hover { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+  .gram-choice-btn.skip { color: var(--muted); font-weight: 500; background: #fff; }
+
 
 
 
@@ -658,12 +671,44 @@
 
   async function checkTextGrammarAll(text) {
     let issues = [];
-    let engine = 'Локальные правила';
+    const enginesUsed = [];
+    const addIssue = (offset, length, message, repsArr) => {
+      const cleanReps = Array.from(new Set((repsArr || []).map(s => String(s || '').trim()).filter(Boolean)));
+      if (length <= 0 || cleanReps.length === 0) return;
+      if (!issues.some(x => Math.max(x.offset, offset) < Math.min(x.offset + x.length, offset + length))) {
+        issues.push({ offset, length, message: message || 'Возможная ошибка', replacement: cleanReps[0], replacements: cleanReps.slice(0, 6) });
+      }
+    };
+
+    try {
+      const ctrlYa = new AbortController();
+      const tYa = setTimeout(() => ctrlYa.abort(), 7000);
+      const yaBody = new URLSearchParams({ text: text.slice(0, 10000), lang: 'ru,en', options: '6' });
+      const yaRes = await fetch('https://yandex.net', {
+        method: 'POST',
+        signal: ctrlYa.signal,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: yaBody
+      });
+      clearTimeout(tYa);
+      if (yaRes.ok) {
+        const yaData = await yaRes.json();
+        if (Array.isArray(yaData)) {
+          enginesUsed.push('Яндекс.Спеллер');
+          yaData.forEach(item => {
+            if (item && Array.isArray(item.s) && item.s.length > 0) {
+              addIssue(Number(item.pos), Number(item.len), 'Орфография', item.s);
+            }
+          });
+        }
+      }
+    } catch (e) {}
+
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
+      const timer = setTimeout(() => controller.abort(), 7000);
       const body = new URLSearchParams({ text: text.slice(0, 18000), language: 'ru-RU' });
-      const res = await fetch('https://api.languagetool.org/v2/check', {
+      const res = await fetch('https://languagetool.org', {
         method: 'POST',
         signal: controller.signal,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -673,11 +718,11 @@
       if (res.ok) {
         const data = await res.json();
         if (data && Array.isArray(data.matches)) {
-          engine = 'Онлайн + правила';
+          enginesUsed.push('Грамматика');
           data.matches.forEach(mt => {
-            const rep = (mt.replacements && mt.replacements[0] && mt.replacements[0].value) || '';
-            if (rep && mt.length > 0) {
-              issues.push({ offset: mt.offset, length: mt.length, message: mt.message || 'Ошибка', replacement: rep });
+            const reps = (mt.replacements || []).map(r => r && r.value).filter(Boolean);
+            if (reps.length > 0 && mt.length > 0) {
+              addIssue(mt.offset, mt.length, mt.message || 'Грамматика', reps);
             }
           });
         }
@@ -686,12 +731,11 @@
 
     const localIssues = runOfflineGrammarCheck(text);
     localIssues.forEach(loc => {
-      if (!issues.some(x => Math.max(x.offset, loc.offset) < Math.min(x.offset + x.length, loc.offset + loc.length))) {
-        issues.push(loc);
-      }
+      addIssue(loc.offset, loc.length, loc.message, [loc.replacement]);
     });
+    if (enginesUsed.length === 0) enginesUsed.push('Локальные правила');
     issues.sort((a, b) => a.offset - b.offset);
-    return { issues, engine };
+    return { issues, engine: enginesUsed.join(' + ') };
   }
 
 
@@ -2500,13 +2544,20 @@
     const gramInline1 = document.getElementById('gramInline1');
     const gramInline2 = document.getElementById('gramInline2');
 
+    function closeGramChoicePop() {
+      const oldPop = document.getElementById('gramChoicePop');
+      if (oldPop) oldPop.remove();
+    }
+
     function closeInlineGrammar() {
+      closeGramChoicePop();
       if (gramBar) gramBar.style.display = 'none';
       if (gramInline1) { gramInline1.style.display = 'none'; gramInline1.innerHTML = ''; }
       if (c1) c1.style.display = '';
       if (gramInline2) { gramInline2.style.display = 'none'; gramInline2.innerHTML = ''; }
       if (c2) c2.style.display = '';
     }
+
 
     function syncGutter(textareaEl, gutterEl) {
 
@@ -2943,16 +2994,65 @@
       inlineEl.innerHTML = html;
 
       inlineEl.querySelectorAll('.gram-err').forEach(el => {
-        el.onclick = () => {
+        el.onclick = (e) => {
+          e.stopPropagation();
+          closeGramChoicePop();
           const i = Number(el.dataset.gidx);
           const iss = currentGrammarIssues[i];
           if (!iss) return;
-          const curTxt = targetEl.value;
-          saveGrammarTargetText(curTxt.slice(0, iss.offset) + iss.replacement + curTxt.slice(iss.offset + iss.length));
-          const delta = iss.replacement.length - iss.length;
-          currentGrammarIssues.splice(i, 1);
-          for (let j = i; j < currentGrammarIssues.length; j++) currentGrammarIssues[j].offset += delta;
-          renderAnnotatedGrammar(paneLabel, engineLabel);
+
+          const applyChoice = (chosenWord) => {
+            closeGramChoicePop();
+            if (chosenWord !== null) {
+              const curTxt = targetEl.value;
+              saveGrammarTargetText(curTxt.slice(0, iss.offset) + chosenWord + curTxt.slice(iss.offset + iss.length));
+              const delta = chosenWord.length - iss.length;
+              currentGrammarIssues.splice(i, 1);
+              for (let j = i; j < currentGrammarIssues.length; j++) currentGrammarIssues[j].offset += delta;
+            } else {
+              currentGrammarIssues.splice(i, 1);
+            }
+            renderAnnotatedGrammar(paneLabel, engineLabel);
+          };
+
+          const opts = Array.isArray(iss.replacements) && iss.replacements.length > 0 ? iss.replacements : [iss.replacement];
+          const pop = document.createElement('div');
+          pop.id = 'gramChoicePop';
+          pop.className = 'gram-choice-pop';
+          pop.innerHTML = '<div class="gram-choice-title">' + escapeHtml(iss.message || 'Выберите замену') + '</div>';
+
+          opts.forEach(optWord => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'gram-choice-btn';
+            b.textContent = optWord;
+            b.onclick = (ev) => { ev.stopPropagation(); applyChoice(optWord); };
+            pop.appendChild(b);
+          });
+
+          const skipBtn = document.createElement('button');
+          skipBtn.type = 'button';
+          skipBtn.className = 'gram-choice-btn skip';
+          skipBtn.textContent = 'Пропустить (оставить как есть)';
+          skipBtn.onclick = (ev) => { ev.stopPropagation(); applyChoice(null); };
+          pop.appendChild(skipBtn);
+
+          document.body.appendChild(pop);
+          const rect = el.getBoundingClientRect();
+          const left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, rect.left));
+          const top = (rect.bottom + pop.offsetHeight + 8 <= window.innerHeight) ? rect.bottom + 6 : Math.max(8, rect.top - pop.offsetHeight - 6);
+          pop.style.left = left + 'px';
+          pop.style.top = top + 'px';
+
+          setTimeout(() => {
+            const onDocClick = (ev) => {
+              if (!pop.contains(ev.target)) {
+                closeGramChoicePop();
+                document.removeEventListener('click', onDocClick);
+              }
+            };
+            document.addEventListener('click', onDocClick);
+          }, 10);
         };
       });
     }
