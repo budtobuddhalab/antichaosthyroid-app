@@ -633,100 +633,6 @@
 
 
 
-  function runOfflineGrammarCheck(text) {
-    const issues = [];
-    const add = (offset, length, message, replacement) => {
-      if (length <= 0) return;
-      if (!issues.some(x => Math.max(x.offset, offset) < Math.min(x.offset + x.length, offset + length))) {
-        issues.push({ offset, length, message, replacement });
-      }
-    };
-    let m;
-    const reSpacePunct = /[ \t]+([,.;:!?])/g;
-    while ((m = reSpacePunct.exec(text)) !== null) add(m.index, m[0].length, 'Лишний пробел перед знаком препинания', m[1]);
-
-    const reDoubleSpace = / {2,}/g;
-    while ((m = reDoubleSpace.exec(text)) !== null) add(m.index, m[0].length, 'Лишние пробелы подряд', ' ');
-
-    const reRepeatWord = /\b([А-Яа-яЁёA-Za-z]{2,})\s+\1\b/gi;
-    while ((m = reRepeatWord.exec(text)) !== null) add(m.index, m[0].length, 'Повтор одинакового слова подряд', m[1]);
-
-    const reMissingComma = /([А-Яа-яЁё0-9»)])\s+(а|но|однако|чтобы|потому что|так как|который|которая|которое|которые|которого|которой|которым)\b/gi;
-    while ((m = reMissingComma.exec(text)) !== null) add(m.index, m[0].length, 'Пропущена запятая перед союзом/словом «' + m[2] + '»', m[1] + ', ' + m[2]);
-
-    const reDialogDash = /(^|\n)\s*-\s+([А-ЯЁA-Z])/g;
-    while ((m = reDialogDash.exec(text)) !== null) add(m.index + m[1].length, m[0].length - m[1].length, 'В начале реплики диалога ставится длинное тире (—)', '— ' + m[2]);
-
-    const reParticles = /\b([А-Яа-яЁё]{2,})\s+(то|либо|нибудь|ка)\b/gi;
-    while ((m = reParticles.exec(text)) !== null) add(m.index, m[0].length, 'Частица пишется через дефис', m[1] + '-' + m[2]);
-
-    const reZhiShi = /\b([А-Яа-яЁё]*[жш])ы([А-Яа-яЁё]*)\b/gi;
-    while ((m = reZhiShi.exec(text)) !== null) add(m.index, m[0].length, 'ЖИ–ШИ пишется с буквой И', m[1] + 'и' + m[2]);
-
-    const reLowerAfterDot = /([.!?])\s+([а-яё])/g;
-    while ((m = reLowerAfterDot.exec(text)) !== null) add(m.index, m[0].length, 'После конца предложения нужна заглавная буква', m[1] + ' ' + m[2].toUpperCase());
-
-    return issues.sort((a, b) => a.offset - b.offset);
-  }
-
-  async function checkTextGrammarAll(text) {
-    let issues = [];
-    const enginesUsed = [];
-    const matchCase = (origWord, repWord) => {
-      if (!origWord || !repWord) return repWord;
-      const firstOrig = origWord[0];
-      if (firstOrig === firstOrig.toLowerCase() && firstOrig !== firstOrig.toUpperCase()) {
-        return repWord[0].toLowerCase() + repWord.slice(1);
-      }
-      if (firstOrig === firstOrig.toUpperCase() && firstOrig !== firstOrig.toLowerCase()) {
-        return repWord[0].toUpperCase() + repWord.slice(1);
-      }
-      return repWord;
-    };
-    const addIssue = (offset, length, message, rawRep) => {
-      const rep = String(rawRep || '').trim();
-      if (length <= 0 || !rep) return;
-      const origSlice = text.slice(offset, offset + length);
-      const fixedRep = matchCase(origSlice, rep);
-      if (fixedRep === origSlice) return;
-      if (!issues.some(x => Math.max(x.offset, offset) < Math.min(x.offset + x.length, offset + length))) {
-        issues.push({ offset, length, message: message || 'Орфография', replacement: fixedRep });
-      }
-    };
-
-    try {
-      const ctrlYa = new AbortController();
-      const tYa = setTimeout(() => ctrlYa.abort(), 7000);
-      const yaBody = new URLSearchParams({ text: text.slice(0, 10000), lang: 'ru,en', options: '6' });
-      const yaUrl = 'https://' + 'speller.yandex.net' + '/services/spellservice.json/checkText';
-      const yaRes = await fetch(yaUrl, {
-        method: 'POST',
-        signal: ctrlYa.signal,
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: yaBody
-      });
-      clearTimeout(tYa);
-      if (yaRes.ok) {
-        const yaData = await yaRes.json();
-        if (Array.isArray(yaData)) {
-          enginesUsed.push('Яндекс.Спеллер');
-          yaData.forEach(item => {
-            if (item && Array.isArray(item.s) && item.s.length > 0) {
-              addIssue(Number(item.pos), Number(item.len), 'Орфография', item.s[0]);
-            }
-          });
-        }
-      }
-    } catch (e) {}
-
-    const localIssues = runOfflineGrammarCheck(text);
-    localIssues.forEach(loc => {
-      addIssue(loc.offset, loc.length, loc.message, loc.replacement);
-    });
-    if (enginesUsed.length === 0) enginesUsed.push('Локальные правила');
-    issues.sort((a, b) => a.offset - b.offset);
-    return { issues, engine: enginesUsed.join(' + ') };
-  }
 
 
 
@@ -2446,20 +2352,13 @@
           '<button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>',
           '<button type="button" class="btn btn-sm" id="loadEditorFileBtn">Загрузить файл</button>',
           '<button type="button" class="btn btn-sm ' + (editorCompareOpen ? 'btn-primary' : '') + '" id="toggleCompareBtn">Сравнить 2 файла</button>',
-          '<button type="button" class="btn btn-soft-green btn-sm" id="checkGrammarBtn">Проверить грамотность</button>',
           '<button type="button" class="btn btn-sm" id="dedupeEditorBtn">Удалить дубли</button>',
           '<button type="button" class="btn btn-sm" id="saveEditorWordBtn">В Word</button>',
           '<button type="button" class="btn btn-danger-outline btn-sm" id="clearEditorBtn">Очистить всё</button>',
         '</div>',
-      '</div>',
-      '<div id="grammarBar" class="grammar-inline-bar" style="display:none;">',
-        '<span id="grammarSummary">Проверка...</span>',
-        '<div style="display:flex; gap:6px; flex-wrap:wrap;">',
-          '<button type="button" class="btn btn-soft-green btn-sm" id="fixAllGrammarBtn">Исправить всё</button>',
-          '<button type="button" class="btn btn-sm" id="closeGrammarBtn">Продолжить ввод</button>',
-        '</div>',
       '</div>'
     ].join('');
+
 
 
     const pane1Title = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + escapeHtml(f1Name);
@@ -2475,7 +2374,6 @@
         '<div class="editor-numbered-wrap">',
           '<div class="editor-gutter" id="cmpGutter1">1</div>',
           '<textarea id="cmpText1" class="editor-sub-area" placeholder="Вставьте текст или загрузите файл Word (.docx), PDF (.pdf), Блокнот (.txt)...">' + escapeHtml(f1Text) + '</textarea>',
-          '<div id="gramInline1" class="editor-inline-gram" style="display:none;"></div>',
         '</div>',
       '</div>'
     ].join('');
@@ -2492,10 +2390,10 @@
         '<div class="editor-numbered-wrap">',
           '<div class="editor-gutter" id="cmpGutter2">1</div>',
           '<textarea id="cmpText2" class="editor-sub-area" placeholder="Вставьте изменённый текст или загрузите второй файл...">' + escapeHtml(f2Text) + '</textarea>',
-          '<div id="gramInline2" class="editor-inline-gram" style="display:none;"></div>',
         '</div>',
       '</div>'
     ].join('') : '';
+
 
 
     const compareBarBlock = editorCompareOpen ? [
@@ -2529,22 +2427,6 @@
     const g1 = document.getElementById('cmpGutter1');
     const c2 = document.getElementById('cmpText2');
     const g2 = document.getElementById('cmpGutter2');
-    const gramBar = document.getElementById('grammarBar');
-    const gramSummary = document.getElementById('grammarSummary');
-    const gramInline1 = document.getElementById('gramInline1');
-    const gramInline2 = document.getElementById('gramInline2');
-
-    function closeGramChoicePop() {
-      const oldPop = document.getElementById('gramChoicePop');
-      if (oldPop) oldPop.remove();
-    }
-
-    function closeInlineGrammar() {
-      closeGramChoicePop();
-      if (gramBar) gramBar.style.display = 'none';
-      if (gramInline1) { gramInline1.style.display = 'none'; gramInline1.innerHTML = ''; }
-      if (c1) c1.style.display = '';
-      if (gramInline2) { gramInline2.style.display = 'none'; gramInline2.innerHTML = ''; }
       if (c2) c2.style.display = '';
     }
 
@@ -2936,108 +2818,6 @@
       }
       downloadWordDoc('Редактор_Хаб.doc', bodyHtml);
     };
-
-    let grammarTargetPane = 1;
-    let currentGrammarIssues = [];
-    const getGrammarTargetEl = () => (grammarTargetPane === 2 && c2) ? c2 : c1;
-    const getGrammarInlineEl = () => (grammarTargetPane === 2 && gramInline2) ? gramInline2 : gramInline1;
-
-    function saveGrammarTargetText(newVal) {
-      const targetEl = getGrammarTargetEl();
-      targetEl.value = newVal;
-      if (targetEl === c2) {
-        state.editorText2 = newVal;
-        syncGutter(c2, g2);
-      } else {
-        state.editorText = newVal;
-        syncGutter(c1, g1);
-      }
-      state.editorUpdatedAt = Date.now();
-      commitChange();
-    }
-
-    function renderAnnotatedGrammar(paneLabel = '', engineLabel = '') {
-      const targetEl = getGrammarTargetEl();
-      const inlineEl = getGrammarInlineEl();
-      const txt = targetEl.value;
-      const prefix = paneLabel ? '<b>[' + escapeHtml(paneLabel) + ']</b> ' : '';
-      const suffix = engineLabel ? ' • <span style="opacity:0.8;">' + escapeHtml(engineLabel) + '</span>' : '';
-
-      targetEl.style.display = 'none';
-      inlineEl.style.display = 'block';
-
-      if (currentGrammarIssues.length === 0) {
-        gramSummary.innerHTML = prefix + '<b style="color:var(--green);">Ошибок не найдено.</b>' + suffix;
-        inlineEl.innerHTML = escapeHtml(txt);
-        return;
-      }
-      gramSummary.innerHTML = prefix + 'Найдено замечаний: <b>' + currentGrammarIssues.length + '</b> (нажмите на выделенный фрагмент прямо в окне, чтобы исправить)' + suffix;
-      let html = '', pos = 0;
-      currentGrammarIssues.forEach((iss, idx) => {
-        if (iss.offset < pos) return;
-        html += escapeHtml(txt.slice(pos, iss.offset));
-        const bad = txt.slice(iss.offset, iss.offset + iss.length);
-        html += '<span class="gram-err" data-gidx="' + idx + '" title="' + escapeHtml(iss.message) + '">' + escapeHtml(bad) + ' <span class="gram-fix-hint">(' + escapeHtml(iss.replacement) + ')</span></span>';
-        pos = iss.offset + iss.length;
-      });
-      html += escapeHtml(txt.slice(pos));
-      inlineEl.innerHTML = html;
-
-      inlineEl.querySelectorAll('.gram-err').forEach(el => {
-        el.onclick = () => {
-          const i = Number(el.dataset.gidx);
-          const iss = currentGrammarIssues[i];
-          if (!iss) return;
-          const curTxt = targetEl.value;
-          saveGrammarTargetText(curTxt.slice(0, iss.offset) + iss.replacement + curTxt.slice(iss.offset + iss.length));
-          const delta = iss.replacement.length - iss.length;
-          currentGrammarIssues.splice(i, 1);
-          for (let j = i; j < currentGrammarIssues.length; j++) currentGrammarIssues[j].offset += delta;
-          renderAnnotatedGrammar(paneLabel, engineLabel);
-        };
-      });
-    }
-
-    document.getElementById('checkGrammarBtn').onclick = async () => {
-      closeInlineGrammar();
-      if (editorCompareOpen && c2 && (!c1.value.trim() && c2.value.trim() || document.activeElement === c2)) {
-        grammarTargetPane = 2;
-      } else {
-        grammarTargetPane = 1;
-      }
-      const targetEl = getGrammarTargetEl();
-      const txt = targetEl.value;
-      if (!txt.trim()) {
-        uiAlert('Введите или загрузите текст для проверки грамотности.', 'Проверка грамотности');
-        return;
-      }
-      const btn = document.getElementById('checkGrammarBtn');
-      btn.disabled = true;
-      btn.textContent = 'Проверяю...';
-      const res = await checkTextGrammarAll(txt);
-      btn.disabled = false;
-      btn.textContent = 'Проверить грамотность';
-      currentGrammarIssues = res.issues;
-      gramBar.style.display = 'flex';
-      const pLabel = editorCompareOpen ? (grammarTargetPane === 2 ? (state.editorFile2Name || 'Текст 2') : (state.editorFile1Name || 'Текст 1')) : '';
-      renderAnnotatedGrammar(pLabel, res.engine);
-    };
-
-    document.getElementById('fixAllGrammarBtn').onclick = () => {
-      if (currentGrammarIssues.length === 0) return;
-      const targetEl = getGrammarTargetEl();
-      let txt = targetEl.value;
-      for (let i = currentGrammarIssues.length - 1; i >= 0; i--) {
-        const iss = currentGrammarIssues[i];
-        txt = txt.slice(0, iss.offset) + iss.replacement + txt.slice(iss.offset + iss.length);
-      }
-      saveGrammarTargetText(txt);
-      currentGrammarIssues = [];
-      const pLabel = editorCompareOpen ? (grammarTargetPane === 2 ? (state.editorFile2Name || 'Текст 2') : (state.editorFile1Name || 'Текст 1')) : '';
-      renderAnnotatedGrammar(pLabel, '');
-    };
-
-    document.getElementById('closeGrammarBtn').onclick = () => closeInlineGrammar();
 
   }
 
