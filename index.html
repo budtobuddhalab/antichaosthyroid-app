@@ -2375,8 +2375,10 @@
         '<h2 class="section-title">' + escapeHtml(tabObj.name) + '</h2>',
         '<div class="section-tools">',
           '<button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>',
+          (editingVaultFileId && state.filesNodes.some(f => f.id === editingVaultFileId) ? '<button type="button" class="btn btn-soft-green btn-sm" id="saveToFilesHubBtn">Сохранить в ФайлыХаб</button>' : ''),
           '<button type="button" class="btn btn-sm" id="loadEditorFileBtn">Загрузить файл</button>',
           '<button type="button" class="btn btn-sm ' + (editorCompareOpen ? 'btn-primary' : '') + '" id="toggleCompareBtn">Сравнить 2 файла</button>',
+
           '<button type="button" class="btn btn-sm" id="dedupeEditorBtn">Удалить дубли</button>',
           '<button type="button" class="btn btn-sm" id="saveEditorWordBtn">В Word</button>',
           '<button type="button" class="btn btn-danger-outline btn-sm" id="clearEditorBtn">Очистить всё</button>',
