@@ -3362,7 +3362,61 @@
     return VIDEO_EXTS.has(ext) || mime.startsWith('video/');
   };
 
+  function getFileBadgeStyle(filename) {
+    const ext = getFileExt(filename);
+    if (ext === 'pdf') return { label: 'PDF', bg: '#fff0f0', color: '#d93838' };
+    if (ext === 'doc' || ext === 'docx') return { label: 'DOC', bg: '#eef4ff', color: '#2b6cb0' };
+    if (ext === 'xls' || ext === 'xlsx' || ext === 'csv') return { label: 'XLS', bg: '#eaf9f1', color: '#1f8f58' };
+    if (ext === 'zip' || ext === 'rar' || ext === '7z') return { label: 'ZIP', bg: '#fff7e6', color: '#c07a16' };
+    if (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') return { label: 'AUD', bg: '#f3e8ff', color: '#7e22ce' };
+    if (ext === 'txt' || ext === 'md') return { label: 'TXT', bg: '#f1f3f8', color: '#4f566b' };
+    return { label: (ext || 'FILE').toUpperCase().slice(0, 4), bg: '#eef0f6', color: '#4f566b' };
+  }
+
+  function getFileTypeDesc(filename) {
+    const ext = getFileExt(filename);
+    if (ext === 'pdf') return 'Документ PDF';
+    if (ext === 'doc' || ext === 'docx') return 'Документ Word';
+    if (ext === 'txt' || ext === 'md') return 'Текстовый документ';
+    if (ext === 'html' || ext === 'htm') return 'Веб-документ HTML';
+    if (isImgFile(filename)) return 'Изображение ' + ext.toUpperCase();
+    if (ext === 'zip' || ext === 'rar' || ext === '7z') return 'Архив ' + ext.toUpperCase();
+    if (ext === 'mp3' || ext === 'wav' || ext === 'ogg' || ext === 'm4a') return 'Аудиозапись';
+    return ext ? 'Файл ' + ext.toUpperCase() : 'Файл';
+  }
+
+  async function resolveOriginalFileBlob(fNode) {
+    if (!fNode || !fNode.id) return null;
+    const localRec = await idbGet('vault_blob_' + fNode.id);
+    if (localRec && localRec.buf) {
+      return new Blob([localRec.buf], { type: fNode.mime || localRec.type || 'application/octet-stream' });
+    }
+    if (fNode.cloudSynced && ghToken && cloudPass) {
+      const decBuf = await downloadEncryptedFileFromCloud(fNode.id);
+      if (decBuf) {
+        const mime = fNode.mime || 'application/octet-stream';
+        await idbSet('vault_blob_' + fNode.id, { buf: decBuf, type: mime });
+        return new Blob([decBuf], { type: mime });
+      }
+    }
+    return null;
+  }
+
+  async function loadThumbForFileNode(fNode, imgEl) {
+    if (!fNode || !imgEl) return;
+    if (fileThumbUrlCache.has(fNode.id)) {
+      imgEl.src = fileThumbUrlCache.get(fNode.id);
+      return;
+    }
+    const blob = await resolveOriginalFileBlob(fNode);
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    fileThumbUrlCache.set(fNode.id, url);
+    if (document.body.contains(imgEl)) imgEl.src = url;
+  }
+
   function renderFilesView(container, tabObj) {
+
     if (currentFilesFolderId && !state.filesFolders.some(fd => fd && fd.id === currentFilesFolderId)) {
       currentFilesFolderId = null;
     }
