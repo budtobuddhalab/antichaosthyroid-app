@@ -547,8 +547,10 @@
           <option value="dzin">Дзинь</option>
           <option value="pik">Пик-пик</option>
         </select>
+        <button type="button" class="btn" id="exportAllChatsWordBtn">Всё в Word</button>
         <button type="button" class="btn" id="openCloudBtn">Облако</button>
         <button type="button" class="btn btn-danger-outline" id="clearCurrentBtn">Очистить</button>
+
       </div>
 
     </div>
@@ -2275,7 +2277,8 @@
         ${editingMsg ? `<div class="edit-banner"><div class="edit-banner-info"><span class="edit-banner-title">Редактирование сообщения</span><span class="edit-banner-preview">${escapeHtml((editingMsg.text || '').replace(/\s+/g, ' '))}</span></div><button type="button" class="edit-banner-close" id="cancelEditBtn">×</button></div>` : ''}
         <div id="composerInput" class="composer-input" contenteditable="true" data-placeholder="Напишите заметку..."></div>
         <div class="composer-foot">
-          <div class="composer-left"><button type="button" class="btn btn-sm" id="voiceBtn">Голос</button></div>
+          <div class="composer-left"></div>
+
           <button type="button" class="btn btn-primary" id="sendMsgBtn">${editingMsg ? 'Сохранить' : 'Отправить'}</button>
         </div>
       </div>
@@ -2398,15 +2401,7 @@
       if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 820) { e.preventDefault(); sendCurrentMessage(); }
       else if (e.key === 'Escape' && editingMsgId) { e.preventDefault(); editingMsgId = null; renderChatView(container, tabObj, true); }
     };
-    document.getElementById('voiceBtn').onclick = () => {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { uiAlert('Голосовой ввод не поддерживается на этом устройстве.', 'Голосовой ввод'); return; }
-      const rec = new SR(); rec.lang = 'ru-RU';
-      const btn = document.getElementById('voiceBtn'); btn.textContent = 'Слушаю...';
-      rec.onresult = (ev) => { composer.innerText = (composer.innerText ? composer.innerText + ' ' : '') + ev.results[0][0].transcript; };
-      rec.onend = rec.onerror = () => { btn.textContent = 'Голос'; };
-      rec.start();
-    };
+
   }
 
   /* 2. КАРТА: ЛИСТЫ, МАСШТАБ, МАРКЕР + «Аа Текст» */
@@ -4280,7 +4275,8 @@
     const tokenStatus = document.getElementById('tokenSavedStatus');
     const modalMsg = document.getElementById('cloudModalMsg');
 
-    document.getElementById('openCloudBtn').onclick = () => {
+    const openCloudModalHandler = () => {
+
       tokenInput.value = '';
       tokenInput.type = 'password';
       document.getElementById('tokenEyeSvg').innerHTML = eyeSvgHtml(false);
@@ -4298,6 +4294,54 @@
       if (logoutRow) logoutRow.style.display = isConfigured ? 'flex' : 'none';
       cloudModal.classList.add('open');
     };
+    const exportAllChatsBtn = document.getElementById('exportAllChatsWordBtn');
+    if (exportAllChatsBtn) {
+      exportAllChatsBtn.onclick = async () => {
+        const chatTabsList = [
+          BASE_TABS.find(t => t.id === 'main'),
+          BASE_TABS.find(t => t.id === 'ideas'),
+          ...(state.customTabs || [])
+        ].filter(Boolean);
+
+        const sections = [];
+        let totalMsgs = 0;
+
+        chatTabsList.forEach(ct => {
+          const msgs = (state.messages || [])
+            .filter(m => m && m.tab === ct.id)
+            .sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0));
+          if (!msgs.length) return;
+          totalMsgs += msgs.length;
+
+          const itemsHtml = msgs.map(m => {
+            const dt = m.ts ? new Date(m.ts).toLocaleString('ru-RU') : '';
+            const body = m.html || escapeHtml(m.text || '').replace(/\r?\n/g, '<br>');
+            return '<p><b>' + escapeHtml(dt) + '</b><br>' + body + '</p>';
+          }).join('');
+
+          sections.push('<h2>' + escapeHtml(ct.name) + ' (' + msgs.length + ')</h2>' + itemsHtml);
+        });
+
+        if (!totalMsgs) {
+          await uiAlert('Во всех текстовых чат-вкладках пока нет ни одной записи.', 'Выгрузка в Word');
+          return;
+        }
+
+        const fullHtml = '<h1>Хаб-антихаос — Все чаты</h1>' + sections.join('<hr>');
+        const dStr = new Date().toISOString().slice(0, 10);
+        await downloadWordDoc('Хаб-антихаос_Все_чаты_' + dStr + '.docx', fullHtml);
+
+      };
+    }
+
+    document.getElementById('openCloudBtn').onclick = openCloudModalHandler;
+    const cloudBadgeEl = document.getElementById('cloudBadge');
+
+    if (cloudBadgeEl) {
+      cloudBadgeEl.style.cursor = 'pointer';
+      cloudBadgeEl.onclick = openCloudModalHandler;
+    }
+
 
     const changePassModal = document.getElementById('changePassModal');
     const oldPassInp = document.getElementById('oldCloudPassInput');
@@ -4505,7 +4549,7 @@
 
   function setupStandalonePwa() {
     try {
-      const makeIconPng = (size) => {
+      const makeIconPng = (size, fontRatio = 0.33) => {
         const c = document.createElement('canvas');
         c.width = size; c.height = size;
         const ctx = c.getContext('2d');
@@ -4525,17 +4569,18 @@
         ctx.fill();
 
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold ' + Math.round(size * 0.33) + 'px Arial, sans-serif';
+        ctx.font = 'bold ' + Math.round(size * fontRatio) + 'px Arial, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('ХАБ', size / 2, Math.round(size * 0.52));
+        ctx.fillText('ХАБ', size / 2, Math.round(size * 0.51));
         return c.toDataURL('image/png');
       };
 
-      const icon192 = makeIconPng(192);
-      const icon512 = makeIconPng(512);
+      const appleIcon192 = makeIconPng(192, 0.33);
+      const icon192 = makeIconPng(192, 0.20);
+      const icon512 = makeIconPng(512, 0.20);
       const appleLink = document.getElementById('appleTouchIconLink');
-      if (appleLink) appleLink.href = icon192;
+      if (appleLink) appleLink.href = appleIcon192;
 
       const manifestObj = {
         name: 'Хаб-антихаос',
