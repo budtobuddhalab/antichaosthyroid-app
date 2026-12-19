@@ -394,6 +394,13 @@
 
   .editor-gutter { width: 38px; padding: 8px 4px; background: #f3f5fa; border-right: 1px solid var(--border); color: #8c93a6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; text-align: right; user-select: none; overflow: hidden; flex-shrink: 0; }
   .editor-sub-area { width: 100%; height: 100%; border: none; padding: 8px 9px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.45; resize: none; outline: none; background: transparent; white-space: pre; overflow: auto; }
+  .editor-rich-area { width: 100%; min-height: 360px; max-height: 62vh; border: none; padding: 12px 14px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif; font-size: 15px; line-height: 1.5; outline: none; background: #fff; overflow-y: auto; word-break: break-word; }
+  .editor-rich-area:empty:before { content: attr(data-placeholder); color: #9aa1b2; pointer-events: none; }
+  .editor-rich-area mark { background: #fff099; padding: 0 3px; border-radius: 4px; }
+  .editor-rich-area table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 14px; }
+  .editor-rich-area td, .editor-rich-area th { border: 1px solid #cbd0de; padding: 6px 8px; vertical-align: top; min-width: 40px; }
+  .editor-rich-area img { max-width: 100%; height: auto; border-radius: 6px; display: inline-block; margin: 4px 0; }
+
   .cmp-controls-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .cmp-btns-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .cmp-opts-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--text); }
@@ -675,11 +682,13 @@
 
     archiveItems: [],
     editorText: '',
+    editorRichHtml: '',
     editorFile1Name: 'Файл 1',
     editorText2: '',
     editorFile2Name: 'Файл 2',
     editorCompareOpen: false,
     editorUpdatedAt: 0,
+
 
     saveCipher: null,
 
@@ -706,19 +715,21 @@
     }
   }
 
-  function sanitizeRichHtml(dirtyHtml) {
+  function sanitizeRichHtml(dirtyHtml, allowDocMedia = false) {
     if (!dirtyHtml) return '';
     const parser = new DOMParser();
     const doc = parser.parseFromString('<div>' + String(dirtyHtml) + '</div>', 'text/html');
     const root = doc.body.firstElementChild;
     if (!root) return '';
-    const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'MARK', 'BR', 'DIV', 'P', 'SPAN']);
+    const ALLOWED = allowDocMedia
+      ? new Set(['B', 'STRONG', 'I', 'EM', 'U', 'MARK', 'BR', 'DIV', 'P', 'SPAN', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'IMG', 'H1', 'H2', 'H3'])
+      : new Set(['B', 'STRONG', 'I', 'EM', 'U', 'MARK', 'BR', 'DIV', 'P', 'SPAN']);
     function cleanNode(node) {
       for (const child of Array.from(node.childNodes)) {
         if (child.nodeType === Node.TEXT_NODE) continue;
         if (child.nodeType === Node.ELEMENT_NODE) {
           const tag = child.tagName.toUpperCase();
-          if (['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','IMG','SVG','LINK','META'].includes(tag)) {
+          if (['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','SVG','LINK','META'].includes(tag) || (!allowDocMedia && tag === 'IMG')) {
             child.remove(); continue;
           }
           if (!ALLOWED.has(tag)) {
@@ -727,7 +738,14 @@
             while (child.firstChild) frag.appendChild(child.firstChild);
             child.replaceWith(frag); continue;
           }
-          while (child.attributes.length > 0) child.removeAttribute(child.attributes[0].name);
+          if (allowDocMedia && tag === 'IMG') {
+            const src = child.getAttribute('src') || '';
+            while (child.attributes.length > 0) child.removeAttribute(child.attributes[0].name);
+            if (src.startsWith('data:image/')) child.setAttribute('src', src);
+            else { child.remove(); continue; }
+          } else {
+            while (child.attributes.length > 0) child.removeAttribute(child.attributes[0].name);
+          }
           cleanNode(child);
         } else child.remove();
       }
@@ -735,6 +753,13 @@
     cleanNode(root);
     return root.innerHTML;
   }
+
+  function htmlToPlainLines(html) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = String(html || '');
+    return (tmp.innerText || tmp.textContent || '').trim();
+  }
+
 
   function showUiDialog({ title = 'Уведомление', text = '', mode = 'alert', placeholder = '', defaultValue = '', okText = 'OK', cancelText = 'Отмена', danger = false }) {
     return new Promise(resolve => {
@@ -922,7 +947,9 @@
 
     if (!Array.isArray(st.archiveItems)) st.archiveItems = [];
     if (typeof st.editorText !== 'string') st.editorText = '';
+    if (typeof st.editorRichHtml !== 'string') st.editorRichHtml = '';
     if (typeof st.editorFile1Name !== 'string' || !st.editorFile1Name.trim()) st.editorFile1Name = 'Файл 1';
+
     if (typeof st.editorText2 !== 'string') st.editorText2 = '';
     if (typeof st.editorFile2Name !== 'string' || !st.editorFile2Name.trim()) st.editorFile2Name = 'Файл 2';
     st.editorCompareOpen = Boolean(st.editorCompareOpen);
@@ -1041,7 +1068,9 @@
 
       archiveItems: mergeNodes(remoteSt.archiveItems, localSt.archiveItems, true).sort((a, b) => Number(b.deletedAt || 0) - Number(a.deletedAt || 0)),
       editorText: useLocalEditor ? localSt.editorText : remoteSt.editorText,
+      editorRichHtml: useLocalEditor ? (localSt.editorRichHtml || '') : (remoteSt.editorRichHtml || ''),
       editorFile1Name: useLocalEditor ? localSt.editorFile1Name : remoteSt.editorFile1Name,
+
       editorText2: useLocalEditor ? localSt.editorText2 : remoteSt.editorText2,
       editorFile2Name: useLocalEditor ? localSt.editorFile2Name : remoteSt.editorFile2Name,
       editorCompareOpen: useLocalEditor ? Boolean(localSt.editorCompareOpen) : Boolean(remoteSt.editorCompareOpen),
@@ -1731,7 +1760,124 @@
     return cleaned.join(' ').replace(/\s{2,}/g, ' ').trim();
   }
 
+  async function extractRichDocFromFile(file) {
+    const name = (file.name || '').toLowerCase();
+    const buf = await file.arrayBuffer();
+
+    if (name.endsWith('.docx') && window.JSZip) {
+      const zip = await JSZip.loadAsync(buf);
+      const docXml = zip.file('word/document.xml');
+      if (docXml) {
+        const relsMap = {};
+        const relsFile = zip.file('word/_rels/document.xml.rels');
+        if (relsFile) {
+          const relsDoc = new DOMParser().parseFromString(await relsFile.async('string'), 'application/xml');
+          const rels = relsDoc.getElementsByTagName('Relationship');
+          for (let i = 0; i < rels.length; i++) {
+            const rId = rels[i].getAttribute('Id');
+            const target = rels[i].getAttribute('Target') || '';
+            if (rId && target) relsMap[rId] = target.replace(/^\/+/, '');
+          }
+        }
+        const mediaCache = {};
+        async function getMediaDataUrl(targetPath) {
+          const normPath = targetPath.startsWith('word/') ? targetPath : 'word/' + targetPath.replace(/^\.\.\//, '');
+          if (mediaCache[normPath]) return mediaCache[normPath];
+          const fEntry = zip.file(normPath);
+          if (!fEntry) return '';
+          const ext = (normPath.split('.').pop() || 'png').toLowerCase();
+          const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/png';
+          const b64 = await fEntry.async('base64');
+          mediaCache[normPath] = 'data:' + mime + ';base64,' + b64;
+          return mediaCache[normPath];
+        }
+
+        const xmlDoc = new DOMParser().parseFromString(await docXml.async('string'), 'application/xml');
+        const bodyEl = xmlDoc.getElementsByTagName('w:body')[0];
+        async function parseRuns(pEl) {
+          let html = '';
+          const children = Array.from(pEl.childNodes);
+          for (const ch of children) {
+            const ln = ch.localName || '';
+            if (ln === 'r') {
+              const rPr = ch.getElementsByTagName('w:rPr')[0];
+              const isBold = rPr && rPr.getElementsByTagName('w:b').length > 0;
+              const isItalic = rPr && rPr.getElementsByTagName('w:i').length > 0;
+              const isUnder = rPr && rPr.getElementsByTagName('w:u').length > 0;
+              const isMark = rPr && rPr.getElementsByTagName('w:highlight').length > 0;
+
+              const blips = ch.getElementsByTagName('a:blip');
+              for (let b = 0; b < blips.length; b++) {
+                const embedId = blips[b].getAttribute('r:embed') || blips[b].getAttribute('embed');
+                if (embedId && relsMap[embedId]) {
+                  const dataUrl = await getMediaDataUrl(relsMap[embedId]);
+                  if (dataUrl) html += '<img src="' + dataUrl + '">';
+                }
+              }
+
+              let txt = '';
+              const tNodes = ch.getElementsByTagName('w:t');
+              for (let t = 0; t < tNodes.length; t++) txt += tNodes[t].textContent || '';
+              if (ch.getElementsByTagName('w:br').length > 0) txt += '\n';
+              if (txt) {
+                let piece = escapeHtml(txt).replace(/\n/g, '<br>');
+                if (isBold) piece = '<b>' + piece + '</b>';
+                if (isItalic) piece = '<i>' + piece + '</i>';
+                if (isUnder) piece = '<u>' + piece + '</u>';
+                if (isMark) piece = '<mark>' + piece + '</mark>';
+                html += piece;
+              }
+            } else if (ln === 'hyperlink') {
+              html += await parseRuns(ch);
+            }
+          }
+          return html;
+        }
+
+        async function parseBlockContainer(containerEl) {
+          let out = '';
+          for (const node of Array.from(containerEl.childNodes)) {
+            const ln = node.localName || '';
+            if (ln === 'p') {
+              const inner = await parseRuns(node);
+              out += '<div>' + (inner || '<br>') + '</div>';
+            } else if (ln === 'tbl') {
+              out += '<table><tbody>';
+              const rows = Array.from(node.childNodes).filter(x => (x.localName || '') === 'tr');
+              for (const tr of rows) {
+                out += '<tr>';
+                const cells = Array.from(tr.childNodes).filter(x => (x.localName || '') === 'tc');
+                for (const tc of cells) {
+                  const cellHtml = await parseBlockContainer(tc);
+                  out += '<td>' + (cellHtml || '') + '</td>';
+                }
+                out += '</tr>';
+              }
+              out += '</tbody></table>';
+            }
+          }
+          return out;
+        }
+
+        if (bodyEl) {
+          const rich = sanitizeRichHtml(await parseBlockContainer(bodyEl), true);
+          return { html: rich, text: htmlToPlainLines(rich) };
+        }
+      }
+    }
+
+    const rawDecoded = decodeBufferSmart(buf);
+    if ((name.endsWith('.doc') || name.endsWith('.html') || name.endsWith('.htm')) && /<(html|body|table|p|div|b|strong|i|u|img)\b/i.test(rawDecoded)) {
+      const rich = sanitizeRichHtml(rawDecoded, true);
+      return { html: rich, text: htmlToPlainLines(rich) };
+    }
+
+    const plain = await extractTextFromFile(file);
+    return { html: escapeHtml(plain).replace(/\r?\n/g, '<br>'), text: plain };
+  }
+
   async function extractTextFromFile(file) {
+
     const name = (file.name || '').toLowerCase();
     const buf = await file.arrayBuffer();
 
@@ -2362,12 +2508,13 @@
     });
   }
 
-  /* 3. РЕДАКТОР */
+  /* 3. РЕДАКТОР (МИНИ-WORD) */
   function renderEditorView(container, tabObj) {
     editorCompareOpen = Boolean(state.editorCompareOpen);
     const f1Name = state.editorFile1Name || 'Файл 1';
     const f2Name = state.editorFile2Name || 'Файл 2';
     const f1Text = state.editorText || '';
+    const f1Rich = state.editorRichHtml || escapeHtml(f1Text).replace(/\r?\n/g, '<br>');
     const f2Text = state.editorText2 || '';
 
     const headBlock = [
@@ -2375,10 +2522,9 @@
         '<h2 class="section-title">' + escapeHtml(tabObj.name) + '</h2>',
         '<div class="section-tools">',
           '<button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button>',
-          (editingVaultFileId && state.filesNodes.some(f => f.id === editingVaultFileId) ? '<button type="button" class="btn btn-soft-green btn-sm" id="saveToFilesHubBtn">Сохранить в ФайлыХаб</button>' : ''),
+          '<button type="button" class="btn btn-soft-green btn-sm" id="saveToFilesHubBtn">Сохранить в ФайлыХаб</button>',
           '<button type="button" class="btn btn-sm" id="loadEditorFileBtn">Загрузить файл</button>',
           '<button type="button" class="btn btn-sm ' + (editorCompareOpen ? 'btn-primary' : '') + '" id="toggleCompareBtn">Сравнить 2 файла</button>',
-
           '<button type="button" class="btn btn-sm" id="dedupeEditorBtn">Удалить дубли</button>',
           '<button type="button" class="btn btn-sm" id="saveEditorWordBtn">В Word</button>',
           '<button type="button" class="btn btn-danger-outline btn-sm" id="clearEditorBtn">Очистить всё</button>',
@@ -2386,24 +2532,25 @@
       '</div>'
     ].join('');
 
-
-
     const pane1Title = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + escapeHtml(f1Name);
+    const pane1EditorBody = editorCompareOpen
+      ? '<div class="editor-numbered-wrap"><div class="editor-gutter" id="cmpGutter1">1</div><textarea id="cmpText1" class="editor-sub-area" placeholder="Вставьте текст или загрузите файл...">' + escapeHtml(f1Text) + '</textarea></div>'
+      : '<div id="editorRichBox" class="editor-rich-area" contenteditable="true" data-placeholder="Напишите документ, вставьте текст, таблицу или загрузите файл Word (.docx / .doc), PDF, TXT...">' + sanitizeRichHtml(f1Rich, true) + '</div>';
+
     const pane1Block = [
       '<div class="editor-file-box">',
         '<div class="editor-file-head">',
           '<span class="editor-file-lbl" id="cmpName1">' + pane1Title + '</span>',
           '<div style="display:flex; gap:5px;">',
+            (!editorCompareOpen ? '<button type="button" class="btn btn-sm" id="insertMiniTableBtn">+ Таблица</button>' : ''),
             '<button type="button" class="btn btn-sm" id="loadCmpFile1Btn">Загрузить файл</button>',
             '<button type="button" class="btn btn-sm" id="clearCmpFile1Btn">Очистить</button>',
           '</div>',
         '</div>',
-        '<div class="editor-numbered-wrap">',
-          '<div class="editor-gutter" id="cmpGutter1">1</div>',
-          '<textarea id="cmpText1" class="editor-sub-area" placeholder="Вставьте текст или загрузите файл Word (.docx), PDF (.pdf), Блокнот (.txt)...">' + escapeHtml(f1Text) + '</textarea>',
-        '</div>',
+        pane1EditorBody,
       '</div>'
     ].join('');
+
 
     const pane2Block = editorCompareOpen ? [
       '<div class="editor-file-box">',
@@ -2452,12 +2599,19 @@
 
     const c1 = document.getElementById('cmpText1');
     const g1 = document.getElementById('cmpGutter1');
+    const richBox = document.getElementById('editorRichBox');
     const c2 = document.getElementById('cmpText2');
     const g2 = document.getElementById('cmpGutter2');
 
+    function getPane1Plain() {
+      return richBox ? htmlToPlainLines(richBox.innerHTML) : (c1 ? c1.value : '');
+    }
+    function getPane1Html() {
+      return richBox ? sanitizeRichHtml(richBox.innerHTML, true) : escapeHtml(c1 ? c1.value : '').replace(/\r?\n/g, '<br>');
+    }
+
+
     function syncGutter(textareaEl, gutterEl) {
-
-
       if (!textareaEl || !gutterEl) return;
       const cnt = Math.max(1, textareaEl.value.split(/\r?\n/).length);
       let nums = '';
@@ -2466,14 +2620,45 @@
       gutterEl.scrollTop = textareaEl.scrollTop;
     }
 
-    syncGutter(c1, g1);
-    c1.oninput = () => {
-      state.editorText = c1.value;
-      state.editorUpdatedAt = Date.now();
+    if (c1 && g1) {
       syncGutter(c1, g1);
-      commitChange();
-    };
-    c1.onscroll = () => { g1.scrollTop = c1.scrollTop; };
+      c1.oninput = () => {
+        state.editorText = c1.value;
+        state.editorRichHtml = escapeHtml(c1.value).replace(/\r?\n/g, '<br>');
+        state.editorUpdatedAt = Date.now();
+        syncGutter(c1, g1);
+        commitChange();
+      };
+      c1.onscroll = () => { g1.scrollTop = c1.scrollTop; };
+    }
+
+    if (richBox) {
+      richBox.oninput = () => {
+        state.editorRichHtml = sanitizeRichHtml(richBox.innerHTML, true);
+        state.editorText = htmlToPlainLines(state.editorRichHtml);
+        state.editorUpdatedAt = Date.now();
+        commitChange();
+      };
+      richBox.onpaste = (e) => {
+        e.preventDefault();
+        const clip = e.clipboardData || window.clipboardData;
+        if (!clip) return;
+        const htmlData = clip.getData('text/html');
+        if (htmlData) document.execCommand('insertHTML', false, sanitizeRichHtml(htmlData, true));
+        else document.execCommand('insertText', false, clip.getData('text/plain') || '');
+      };
+      const addTblBtn = document.getElementById('insertMiniTableBtn');
+      if (addTblBtn) {
+        addTblBtn.onclick = () => {
+          richBox.focus();
+          document.execCommand('insertHTML', false, '<table><tbody><tr><td>Ячейка 1</td><td>Ячейка 2</td></tr><tr><td>Текст</td><td>Текст</td></tr></tbody></table><div><br></div>');
+          state.editorRichHtml = sanitizeRichHtml(richBox.innerHTML, true);
+          state.editorText = htmlToPlainLines(state.editorRichHtml);
+          state.editorUpdatedAt = Date.now();
+          commitChange();
+        };
+      }
+    }
 
     if (c2 && g2) {
       syncGutter(c2, g2);
@@ -2492,17 +2677,31 @@
       inp.onchange = async () => {
         const f = inp.files && inp.files[0];
         if (!f) return;
-        const extracted = await extractTextFromFile(f);
-        if (appendMode && c1.value.trim()) {
-          c1.value = c1.value.trim() + '\n\n--- ' + f.name + ' ---\n\n' + extracted;
-        } else {
-          c1.value = extracted;
-          state.editorFile1Name = f.name;
-          document.getElementById('cmpName1').textContent = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + f.name;
+        const docData = await extractRichDocFromFile(f);
+        if (richBox) {
+          if (appendMode && getPane1Plain().trim()) {
+            richBox.innerHTML = sanitizeRichHtml(richBox.innerHTML + '<hr><div><b>' + escapeHtml(f.name) + '</b></div>' + docData.html, true);
+          } else {
+            richBox.innerHTML = docData.html;
+            state.editorFile1Name = f.name;
+            editingVaultFileId = null;
+            document.getElementById('cmpName1').textContent = 'Документ: ' + f.name;
+          }
+          state.editorRichHtml = sanitizeRichHtml(richBox.innerHTML, true);
+          state.editorText = htmlToPlainLines(state.editorRichHtml);
+        } else if (c1) {
+          if (appendMode && c1.value.trim()) {
+            c1.value = c1.value.trim() + '\n\n--- ' + f.name + ' ---\n\n' + docData.text;
+          } else {
+            c1.value = docData.text;
+            state.editorFile1Name = f.name;
+            document.getElementById('cmpName1').textContent = 'Текст 1 (оригинал): ' + f.name;
+          }
+          state.editorText = c1.value;
+          state.editorRichHtml = docData.html;
+          syncGutter(c1, g1);
         }
-        state.editorText = c1.value;
         state.editorUpdatedAt = Date.now();
-        syncGutter(c1, g1);
         commitChange();
       };
       inp.click();
@@ -2512,18 +2711,22 @@
     document.getElementById('loadCmpFile1Btn').onclick = () => loadIntoPane1(false);
 
     document.getElementById('clearCmpFile1Btn').onclick = () => {
-      if (c1.value.trim()) {
-        sendToArchive({ kind: 'editor', origId: 'editor1_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор (' + (state.editorFile1Name || 'Файл 1') + ')', data: { text: c1.value } });
+      const curPlain = getPane1Plain();
+      if (curPlain.trim()) {
+        sendToArchive({ kind: 'editor', origId: 'editor1_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор (' + (state.editorFile1Name || 'Файл 1') + ')', data: { text: curPlain } });
       }
-      c1.value = '';
+      if (richBox) richBox.innerHTML = '';
+      if (c1) { c1.value = ''; syncGutter(c1, g1); }
+      editingVaultFileId = null;
       state.editorText = '';
+      state.editorRichHtml = '';
       state.editorFile1Name = 'Файл 1';
       state.editorUpdatedAt = Date.now();
       document.getElementById('cmpName1').textContent = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + 'Файл 1';
-      syncGutter(c1, g1);
       commitChange();
       renderTabs();
     };
+
 
     document.getElementById('toggleCompareBtn').onclick = () => {
       editorCompareOpen = !editorCompareOpen;
@@ -2792,77 +2995,108 @@
     const saveToFilesBtn = document.getElementById('saveToFilesHubBtn');
     if (saveToFilesBtn) {
       saveToFilesBtn.onclick = async () => {
-        const targetNode = state.filesNodes.find(f => f.id === editingVaultFileId);
-        if (!targetNode) {
-          editingVaultFileId = null;
-          renderEditorView(container, tabObj);
+        const plainText = getPane1Plain();
+        const richHtml = getPane1Html();
+        if (!plainText.trim() && !richHtml.includes('<img') && !richHtml.includes('<table')) {
+          await uiAlert('Документ пуст — нечего сохранять.', 'Сохранение');
           return;
         }
-        const ok = await uiConfirm(
-          'Сохранить изменения? Файл «' + (targetNode.title || 'Файл') + '» будет перезаписан в папке «Файлы» (если в исходном документе были таблицы, картинки или сложное оформление, они не перенесутся — сохранится только текст).',
-          'Сохранить в ФайлыХаб',
-          'Сохранить',
-          'Отмена',
-          false
-        );
-        if (!ok) return;
+
+        const existingNode = editingVaultFileId ? state.filesNodes.find(f => f.id === editingVaultFileId) : null;
+        let saveAsNew = true;
+        let targetName = (state.editorFile1Name && state.editorFile1Name !== 'Файл 1' ? state.editorFile1Name : 'Документ').replace(/\.(docx|doc|pdf|txt|html|htm)$/i, '') + '.doc';
+
+        if (existingNode) {
+          const replaceChoice = await showUiDialog({
+            title: 'Сохранить в ФайлыХаб',
+            text: 'Файл «' + existingNode.title + '» уже есть в папке «Файлы». Нажмите «Заменить текущий», чтобы перезаписать его, или «Сохранить как новый».',
+            mode: 'confirm',
+            okText: 'Заменить текущий',
+            cancelText: 'Сохранить как новый',
+            danger: false
+          });
+          if (replaceChoice) {
+            saveAsNew = false;
+            targetName = existingNode.title;
+          }
+        }
+
+        if (saveAsNew) {
+          const askedName = await showUiDialog({
+            title: 'Сохранить как новый файл',
+            text: 'Укажите имя файла для сохранения в раздел «Файлы»:',
+            mode: 'prompt',
+            defaultValue: targetName,
+            okText: 'Сохранить',
+            cancelText: 'Отмена'
+          });
+          if (!askedName || !askedName.trim()) return;
+          targetName = askedName.trim();
+          if (!/\.(doc|txt|html|htm)$/i.test(targetName)) targetName += '.doc';
+        }
 
         saveToFilesBtn.disabled = true;
         saveToFilesBtn.textContent = 'Сохраняю...';
-        const plainText = c1.value || '';
         const encoder = new TextEncoder();
-        const origTitle = targetNode.title || 'Файл.txt';
-        const origExt = getFileExt(origTitle);
-        const convertToWord = ['docx', 'doc', 'pdf'].includes(origExt);
-
-        let bytes, mime, nextTitle = origTitle;
-        if (convertToWord) {
-          const wordBody = escapeHtml(plainText).replace(/\r?\n/g, '<br>');
-          const docHtml = '\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"></head><body>' + wordBody + '</body></html>';
+        const ext = getFileExt(targetName);
+        let bytes, mime;
+        if (ext === 'txt') {
+          bytes = encoder.encode(plainText);
+          mime = 'text/plain;charset=utf-8';
+        } else {
+          const docHtml = '\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><style>table{border-collapse:collapse;}td,th{border:1px solid #999;padding:4px 6px;}</style></head><body>' + richHtml + '</body></html>';
           bytes = encoder.encode(docHtml);
           mime = 'application/msword;charset=utf-8';
-          nextTitle = origTitle.replace(/\.(docx|doc|pdf)$/i, '') + '.doc';
-          state.editorFile1Name = nextTitle;
-          const lbl1 = document.getElementById('cmpName1');
-          if (lbl1) lbl1.textContent = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + nextTitle;
-        } else {
-          bytes = encoder.encode(plainText);
-          mime = origExt === 'html' || origExt === 'htm' ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
+          if (ext !== 'doc') targetName = targetName.replace(/\.[^.]+$/, '') + '.doc';
         }
 
         const buf = bytes.buffer;
-        await idbSet('vault_blob_' + targetNode.id, { buf, type: mime });
-        let synced = false;
-        if (ghToken && cloudPass) {
-          synced = await uploadEncryptedFileToCloud(targetNode.id, buf);
+        const now = nowSynced();
+        if (!saveAsNew && existingNode) {
+          await idbSet('vault_blob_' + existingNode.id, { buf, type: mime });
+          let synced = false;
+          if (ghToken && cloudPass) synced = await uploadEncryptedFileToCloud(existingNode.id, buf);
+          existingNode.title = targetName;
+          existingNode.size = bytes.byteLength;
+          existingNode.mime = mime;
+          existingNode.text = plainText;
+          existingNode.cloudSynced = synced;
+          existingNode.updatedAt = now;
+          if (fileThumbUrlCache.has(existingNode.id)) {
+            URL.revokeObjectURL(fileThumbUrlCache.get(existingNode.id));
+            fileThumbUrlCache.delete(existingNode.id);
+          }
+        } else {
+          const newId = 'file_' + now + '_' + Math.random().toString(36).slice(2, 6);
+          await idbSet('vault_blob_' + newId, { buf, type: mime });
+          let synced = false;
+          if (ghToken && cloudPass) synced = await uploadEncryptedFileToCloud(newId, buf);
+          state.filesNodes.push({ id: newId, title: targetName, size: bytes.byteLength, mime, text: plainText, cloudSynced: synced, updatedAt: now });
+          editingVaultFileId = newId;
         }
-        targetNode.title = nextTitle;
-        targetNode.size = bytes.byteLength;
-        targetNode.mime = mime;
-        targetNode.text = plainText;
-        targetNode.cloudSynced = synced;
-        targetNode.updatedAt = nowSynced();
-        if (fileThumbUrlCache.has(targetNode.id)) {
-          URL.revokeObjectURL(fileThumbUrlCache.get(targetNode.id));
-          fileThumbUrlCache.delete(targetNode.id);
-        }
+
+        state.editorFile1Name = targetName;
+        const lbl1 = document.getElementById('cmpName1');
+        if (lbl1) lbl1.textContent = (editorCompareOpen ? 'Текст 1 (оригинал): ' : 'Документ: ') + targetName;
 
         saveToFilesBtn.disabled = false;
         saveToFilesBtn.textContent = 'Сохранить в ФайлыХаб';
         commitChange(true);
         renderTabs();
-        await uiAlert('Изменения сохранены в файл «' + nextTitle + '» в разделе «Файлы».', 'Сохранено');
+        await uiAlert('Файл «' + targetName + '» сохранён в раздел «Файлы».', 'Сохранено');
       };
     }
 
     document.getElementById('clearEditorBtn').onclick = () => {
       editingVaultFileId = null;
-      const combined = [c1.value, c2 ? c2.value : ''].filter(s => s && s.trim()).join('\n\n---\n\n');
+      const combined = [getPane1Plain(), c2 ? c2.value : ''].filter(s => s && s.trim()).join('\n\n---\n\n');
       if (combined) {
         sendToArchive({ kind: 'editor', origId: 'editor_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор', data: { text: combined } });
       }
-      c1.value = '';
+      if (richBox) richBox.innerHTML = '';
+      if (c1) { c1.value = ''; syncGutter(c1, g1); }
       state.editorText = '';
+      state.editorRichHtml = '';
       state.editorFile1Name = 'Файл 1';
       if (c2) c2.value = '';
       state.editorText2 = '';
@@ -2885,10 +3119,16 @@
         });
         return { text: unique.join('\n'), removed };
       }
-      const r1 = dedupeLines(c1.value);
-      c1.value = r1.text;
+      const r1 = dedupeLines(getPane1Plain());
+      if (richBox) {
+        richBox.innerHTML = escapeHtml(r1.text).replace(/\r?\n/g, '<br>');
+        state.editorRichHtml = richBox.innerHTML;
+      }
+      if (c1) {
+        c1.value = r1.text;
+        syncGutter(c1, g1);
+      }
       state.editorText = r1.text;
-      syncGutter(c1, g1);
       let totalRemoved = r1.removed;
       if (editorCompareOpen && c2) {
         const r2 = dedupeLines(c2.value);
@@ -2903,7 +3143,7 @@
     };
 
     document.getElementById('saveEditorWordBtn').onclick = () => {
-      let bodyHtml = escapeHtml(c1.value).replace(/\n/g, '<br>');
+      let bodyHtml = getPane1Html();
       if (editorCompareOpen && c2 && c2.value.trim()) {
         bodyHtml = '<h3>' + escapeHtml(state.editorFile1Name || 'Файл 1') + '</h3>' + bodyHtml +
           '<hr><h3>' + escapeHtml(state.editorFile2Name || 'Файл 2') + '</h3>' + escapeHtml(c2.value).replace(/\n/g, '<br>');
@@ -3060,15 +3300,11 @@
         uiAlert('Файл ещё не загружен или недоступен на этом устройстве.', 'Открытие файла');
         return;
       }
-      let extracted = '';
-      if (typeof fNode.text === 'string' && fNode.text !== '' && (fNode.mime || '').startsWith('text/plain')) {
-        extracted = fNode.text;
-      } else {
-        const fakeFile = new File([blob], fNode.title || 'document.txt', { type: fNode.mime || blob.type || 'text/plain' });
-        extracted = await extractTextFromFile(fakeFile);
-      }
+      const fakeFile = new File([blob], fNode.title || 'document.txt', { type: fNode.mime || blob.type || 'text/plain' });
+      const docData = await extractRichDocFromFile(fakeFile);
       state.editorFile1Name = fNode.title || 'Файл 1';
-      state.editorText = extracted;
+      state.editorText = docData.text;
+      state.editorRichHtml = docData.html;
       state.editorCompareOpen = false;
       editorCompareOpen = false;
       state.editorUpdatedAt = nowSynced();
