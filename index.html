@@ -1879,8 +1879,9 @@
     zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + docRelsXml + '</Relationships>');
     mediaList.forEach(m => zip.file('word/media/' + m.fileName, m.b64, { base64: true }));
+    const ooxmlBase = 'http://' + 'schemas.openxmlformats.org/';
     zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+      '<w:document xmlns:w="' + ooxmlBase + 'wordprocessingml/2006/main" xmlns:r="' + ooxmlBase + 'officeDocument/2006/relationships" xmlns:wp="' + ooxmlBase + 'drawingml/2006/wordprocessingDrawing" xmlns:a="' + ooxmlBase + 'drawingml/2006/main" xmlns:pic="' + ooxmlBase + 'drawingml/2006/picture">' +
       '<w:body>' + docBodyXml + '</w:body></w:document>');
     return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   }
@@ -3156,7 +3157,7 @@
 
         const existingNode = editingVaultFileId ? state.filesNodes.find(f => f.id === editingVaultFileId) : null;
         let saveAsNew = true;
-        let targetName = (state.editorFile1Name && state.editorFile1Name !== 'Файл 1' ? state.editorFile1Name : 'Документ').replace(/\.(docx|doc|pdf|txt|html|htm)$/i, '') + '.doc';
+        let targetName = (state.editorFile1Name && state.editorFile1Name !== 'Файл 1' ? state.editorFile1Name : 'Документ').replace(/\.(docx|doc|pdf|txt|html|htm)$/i, '') + '.docx';
 
         if (existingNode) {
           const replaceChoice = await showUiDialog({
@@ -3169,7 +3170,7 @@
           });
           if (replaceChoice) {
             saveAsNew = false;
-            targetName = existingNode.title;
+            targetName = existingNode.title.replace(/\.doc$/i, '.docx');
           }
         }
 
@@ -3184,32 +3185,30 @@
           });
           if (!askedName || !askedName.trim()) return;
           targetName = askedName.trim();
-          if (!/\.(doc|txt|html|htm)$/i.test(targetName)) targetName += '.doc';
+          if (!/\.(docx|txt|html|htm)$/i.test(targetName)) targetName = targetName.replace(/\.doc$/i, '') + '.docx';
         }
 
         saveToFilesBtn.disabled = true;
         saveToFilesBtn.textContent = 'Сохраняю...';
-        const encoder = new TextEncoder();
         const ext = getFileExt(targetName);
-        let bytes, mime;
+        let buf, mime;
         if (ext === 'txt') {
-          bytes = encoder.encode(plainText);
+          buf = new TextEncoder().encode(plainText).buffer;
           mime = 'text/plain;charset=utf-8';
         } else {
-          const docHtml = '\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><style>table{border-collapse:collapse;}td,th{border:1px solid #999;padding:4px 6px;}</style></head><body>' + richHtml + '</body></html>';
-          bytes = encoder.encode(docHtml);
-          mime = 'application/msword;charset=utf-8';
-          if (ext !== 'doc') targetName = targetName.replace(/\.[^.]+$/, '') + '.doc';
+          if (ext !== 'docx') targetName = targetName.replace(/\.[^.]+$/, '') + '.docx';
+          const docxBlob = await buildRealDocxBlob(richHtml);
+          buf = await docxBlob.arrayBuffer();
+          mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         }
 
-        const buf = bytes.buffer;
         const now = nowSynced();
         if (!saveAsNew && existingNode) {
           await idbSet('vault_blob_' + existingNode.id, { buf, type: mime });
           let synced = false;
           if (ghToken && cloudPass) synced = await uploadEncryptedFileToCloud(existingNode.id, buf);
           existingNode.title = targetName;
-          existingNode.size = bytes.byteLength;
+          existingNode.size = buf.byteLength;
           existingNode.mime = mime;
           existingNode.text = plainText;
           existingNode.cloudSynced = synced;
@@ -3223,7 +3222,7 @@
           await idbSet('vault_blob_' + newId, { buf, type: mime });
           let synced = false;
           if (ghToken && cloudPass) synced = await uploadEncryptedFileToCloud(newId, buf);
-          state.filesNodes.push({ id: newId, title: targetName, size: bytes.byteLength, mime, text: plainText, cloudSynced: synced, updatedAt: now });
+          state.filesNodes.push({ id: newId, title: targetName, size: buf.byteLength, mime, text: plainText, cloudSynced: synced, updatedAt: now });
           editingVaultFileId = newId;
         }
 
