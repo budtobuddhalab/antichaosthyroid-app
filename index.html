@@ -512,8 +512,11 @@
 
   @media (max-width: 820px) {
     .workspace-layout { grid-template-columns: 1fr; }
-    .tabs-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
-    .tab-btn { padding: 9px 10px; font-size: 13px; }
+    .tabs-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+    .tab-btn { padding: 8px 6px; font-size: 12.5px; gap: 3px; }
+    .tab-unread-pill { padding: 1px 4px; font-size: 10px; }
+    .tab-count { font-size: 10.5px; }
+
     .main-card { min-height: 78vh; }
     .chat-feed { max-height: 52vh; min-height: 220px; }
     .composer-input { min-height: 92px; font-size: 16px; }
@@ -693,9 +696,18 @@
   let selectedMsgIds = new Set();
   let pushDebounceTimer = null;
   const SOUND_MODE_KEY = 'hub_antichaos_sound_mode';
+  const UNREAD_KEY = 'hub_antichaos_unread_counts';
   let soundMode = 'none';
   try { soundMode = localStorage.getItem(SOUND_MODE_KEY) || 'none'; } catch (e) {}
   let unreadCounts = {};
+  try {
+    const savedUnread = JSON.parse(localStorage.getItem(UNREAD_KEY) || '{}');
+    if (savedUnread && typeof savedUnread === 'object') unreadCounts = savedUnread;
+  } catch (e) {}
+  function saveUnreadCounts() {
+    try { localStorage.setItem(UNREAD_KEY, JSON.stringify(unreadCounts)); } catch (e) {}
+  }
+
 
   let sharedAudioCtx = null;
   function unlockAudioEngine() {
@@ -1627,12 +1639,16 @@
         Object.keys(addedByTab).forEach(tId => bumpUnread(tId, addedByTab[tId]));
 
         const oldMapIds = new Set((beforeObj.mapNodes || []).map(n => n && n.id));
-        const newMapCnt = (state.mapNodes || []).filter(n => n && n.id && !oldMapIds.has(n.id)).length;
-        bumpUnread('map', newMapCnt);
+        const newMapNodesCnt = (state.mapNodes || []).filter(n => n && n.id && !oldMapIds.has(n.id)).length;
+        const oldSheetIds = new Set((beforeObj.mapSheets || []).map(s => s && s.id));
+        const newSheetsCnt = (state.mapSheets || []).filter(s => s && s.id && !oldSheetIds.has(s.id)).length;
+        bumpUnread('map', newMapNodesCnt + newSheetsCnt);
 
         const oldFileIds = new Set((beforeObj.filesNodes || []).map(f => f && f.id));
         const newFileCnt = (state.filesNodes || []).filter(f => f && f.id && !oldFileIds.has(f.id)).length;
-        bumpUnread('files', newFileCnt);
+        const oldFolderIds = new Set((beforeObj.filesFolders || []).map(fd => fd && fd.id));
+        const newFolderCnt = (state.filesFolders || []).filter(fd => fd && fd.id && !oldFolderIds.has(fd.id)).length;
+        bumpUnread('files', newFileCnt + newFolderCnt);
 
         if (Number(state.editorUpdatedAt || 0) > Number(beforeObj.editorUpdatedAt || 0)) {
           bumpUnread('editor', 1);
@@ -1641,7 +1657,10 @@
           bumpUnread('save', 1);
         }
 
-        if (newTotal > 0) playNotifySound(soundMode);
+        if (newTotal > 0) {
+          saveUnreadCounts();
+          playNotifySound(soundMode);
+        }
       }
 
       const afterJson = JSON.stringify(state);
@@ -1789,8 +1808,12 @@
           document.getElementById('searchInput').value = '';
           document.getElementById('searchClearBtn').classList.remove('visible');
         }
-        delete unreadCounts[t.id];
+        if (unreadCounts[t.id]) {
+          delete unreadCounts[t.id];
+          saveUnreadCounts();
+        }
         activeTab = t.id; renderTabs(); renderActiveView();
+
       };
       btn.ondragover = (e) => { if (t.type === 'chat' || t.type === 'archive') e.preventDefault(); };
 
@@ -4661,10 +4684,20 @@
     await loadCloudConfigEverywhere(); setupGlobalEvents(); renderTabs(); renderActiveView();
 
 
+    const triggerWakeSync = () => {
+      if (ghToken && cloudPass && !document.hidden) syncWithCloud(false);
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) triggerWakeSync();
+    });
+    window.addEventListener('focus', triggerWakeSync);
+    window.addEventListener('pageshow', triggerWakeSync);
+
     if (ghToken && cloudPass) await syncWithCloud(false); else setCloudBadge('local', 'Локальный режим');
-    setInterval(() => { if (ghToken && cloudPass && !document.hidden) syncWithCloud(false); }, 5000);
+    setInterval(triggerWakeSync, 5000);
 
   }
+
   init();
 })();
 </script>
