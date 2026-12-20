@@ -689,7 +689,9 @@
 
   let initialRemotePulled = false;
   let syncInProgress = false;
+  let queuedForcePush = false;
   let cloudFailStreak = 0;
+
 
   let saveUnlocked = false;
   let saveSessionPass = '';
@@ -1764,8 +1766,12 @@
 
   async function syncWithCloud(forcePush = false) {
     if (!ghToken || !cloudPass) { cloudConnected = false; setCloudBadge('local', 'Локальный режим'); return false; }
-    if (syncInProgress && !forcePush) return cloudConnected;
+    if (syncInProgress) {
+      if (forcePush) queuedForcePush = true;
+      return cloudConnected;
+    }
     syncInProgress = true;
+
     try {
       const repoPath = await resolveRepoFullPath();
       await verifyRepoAccess(repoPath);
@@ -1889,10 +1895,15 @@
         else setCloudBadge('error', 'Ошибка связи с облаком');
       }
       return false;
-    } finally { syncInProgress = false; }
-
-
+    } finally {
+      syncInProgress = false;
+      if (queuedForcePush) {
+        queuedForcePush = false;
+        setTimeout(() => syncWithCloud(true), 80);
+      }
+    }
   }
+
 
   function commitChange(immediate = false) {
     state.updatedAt = nowSynced();
@@ -2460,8 +2471,9 @@
       return { html: rich, text: htmlToPlainLines(rich) };
     }
 
-    const plain = await extractTextFromFile(file);
+    const plain = await extractTextFromFile(file, overrideName);
     return { html: escapeHtml(plain).replace(/\r?\n/g, '<br>'), text: plain };
+
   }
 
   async function extractTextFromFile(file, overrideName = '') {
@@ -3721,10 +3733,15 @@
         }
 
         const now = nowSynced();
+        let cloudUploadErr = '';
         if (!saveAsNew && existingNode) {
           await idbSet('vault_blob_' + existingNode.id, { buf, type: mime });
           let synced = false;
-          if (ghToken && cloudPass) synced = await uploadEncryptedFileToCloud(existingNode.id, buf);
+          if (ghToken && cloudPass) {
+            const upRes = await uploadEncryptedFileToCloud(existingNode.id, buf);
+            synced = upRes.ok;
+            if (!upRes.ok) cloudUploadErr = upRes.reason;
+          }
           existingNode.title = targetName;
           existingNode.size = buf.byteLength;
           existingNode.mime = mime;
@@ -3739,11 +3756,18 @@
           const newId = 'file_' + now + '_' + Math.random().toString(36).slice(2, 6);
           await idbSet('vault_blob_' + newId, { buf, type: mime });
           let synced = false;
-          if (ghToken && cloudPass) synced = await uploadEncryptedFileToCloud(newId, buf);
+          if (ghToken && cloudPass) {
+            const upRes = await uploadEncryptedFileToCloud(newId, buf);
+            synced = upRes.ok;
+            if (!upRes.ok) cloudUploadErr = upRes.reason;
+          }
           state.filesNodes.push({ id: newId, title: targetName, size: buf.byteLength, mime, text: plainText, folderId: currentFilesFolderId || null, cloudSynced: synced, updatedAt: now });
           editingVaultFileId = newId;
-
         }
+        if (cloudUploadErr) {
+          await uiAlert('Файл сохранён на устройстве, но не загружен в облако: ' + cloudUploadErr, 'Внимание');
+        }
+
 
         state.editorFile1Name = targetName;
         const lbl1 = document.getElementById('cmpName1');
@@ -4941,10 +4965,13 @@
       if (ghToken && cloudPass && !document.hidden) syncWithCloud(false);
     };
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) triggerWakeSync();
+      if (document.hidden) saveLocalState(true);
+      else triggerWakeSync();
     });
+    window.addEventListener('pagehide', () => saveLocalState(true));
     window.addEventListener('focus', triggerWakeSync);
     window.addEventListener('pageshow', triggerWakeSync);
+
 
     if (ghToken && cloudPass) await syncWithCloud(false); else setCloudBadge('local', 'Локальный режим');
     setInterval(triggerWakeSync, 20000);
