@@ -689,6 +689,8 @@
 
   let initialRemotePulled = false;
   let syncInProgress = false;
+  let cloudFailStreak = 0;
+
   let saveUnlocked = false;
   let saveSessionPass = '';
   let saveNodesCache = [];
@@ -1413,7 +1415,7 @@
   }
   const formatNowTime = () => new Date().toTimeString().slice(0, 8);
 
-  async function ghFetch(url, options = {}, retries = 2, timeoutMs = 15000) {
+  async function ghFetch(url, options = {}, retries = 1, timeoutMs = 45000) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -1524,7 +1526,7 @@
     if (data.content) {
       rawFileStr = b64ToStrUtf8(data.content);
     } else if (data.git_url) {
-      const blobRes = await ghFetch(data.git_url);
+      const blobRes = await ghFetch(data.git_url, {}, 1, 60000);
       if (!blobRes.ok) throw new Error('NET_ERROR_' + blobRes.status);
       const blobData = await blobRes.json();
       if (blobData && blobData.content) rawFileStr = b64ToStrUtf8(blobData.content);
@@ -1866,23 +1868,29 @@
 
       const afterJson = JSON.stringify(state);
       if (forcePush || !remoteSt || afterJson !== JSON.stringify(remoteSt)) await pushStateToCloud();
+      cloudFailStreak = 0;
       cloudConnected = true;
       setCloudBadge('online', 'Облако: ' + formatNowTime());
       if (beforeJson !== afterJson) { renderTabs(); renderActiveView(true); }
 
       return true;
     } catch (err) {
-      cloudConnected = false;
+      cloudFailStreak++;
       const msg = (err && err.message) || '';
-      if (msg === 'AUTH_ERROR') setCloudBadge('error', 'Неверный токен');
-      else if (msg === 'REPO_NOT_FOUND') setCloudBadge('error', 'Репозиторий не найден');
-      else if (msg === 'DECRYPT_ERROR') setCloudBadge('error', 'Неверный пароль облака');
-      else if (msg === 'CONFLICT_ERROR') setCloudBadge('error', 'Конфликт записи (повтор...)');
-      else if (msg.startsWith('PUSH_HTTP_') || msg.startsWith('NET_ERROR_')) setCloudBadge('error', 'Сбой сети (' + msg.replace(/\D+/g, '') + ')');
-      else if (err && err.name === 'AbortError') setCloudBadge('error', 'Таймаут сети');
-      else setCloudBadge('error', 'Ошибка связи с облаком');
+      const isFatal = (msg === 'AUTH_ERROR' || msg === 'REPO_NOT_FOUND' || msg === 'DECRYPT_ERROR');
+      if (isFatal || forcePush || cloudFailStreak >= 2 || !cloudConnected) {
+        cloudConnected = false;
+        if (msg === 'AUTH_ERROR') setCloudBadge('error', 'Неверный токен');
+        else if (msg === 'REPO_NOT_FOUND') setCloudBadge('error', 'Репозиторий не найден');
+        else if (msg === 'DECRYPT_ERROR') setCloudBadge('error', 'Неверный пароль облака');
+        else if (msg === 'CONFLICT_ERROR') setCloudBadge('error', 'Конфликт записи (повтор...)');
+        else if (msg.startsWith('PUSH_HTTP_') || msg.startsWith('NET_ERROR_')) setCloudBadge('error', 'Сбой сети (' + msg.replace(/\D+/g, '') + ')');
+        else if (err && err.name === 'AbortError') setCloudBadge('error', 'Таймаут сети');
+        else setCloudBadge('error', 'Ошибка связи с облаком');
+      }
       return false;
     } finally { syncInProgress = false; }
+
 
   }
 
@@ -4939,7 +4947,8 @@
     window.addEventListener('pageshow', triggerWakeSync);
 
     if (ghToken && cloudPass) await syncWithCloud(false); else setCloudBadge('local', 'Локальный режим');
-    setInterval(triggerWakeSync, 15000);
+    setInterval(triggerWakeSync, 20000);
+
 
 
   }
