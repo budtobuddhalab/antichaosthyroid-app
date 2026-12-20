@@ -710,27 +710,50 @@
 
 
   let sharedAudioCtx = null;
+  let pendingNotifySound = null;
   function unlockAudioEngine() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
-      if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
+      if (sharedAudioCtx.state === 'suspended') {
+        sharedAudioCtx.resume().then(() => {
+          if (pendingNotifySound) {
+            const queued = pendingNotifySound;
+            pendingNotifySound = null;
+            playNotifySound(queued);
+          }
+        }).catch(() => {});
+      } else if (pendingNotifySound) {
+        const queued = pendingNotifySound;
+        pendingNotifySound = null;
+        playNotifySound(queued);
+      }
       return sharedAudioCtx;
     } catch (e) { return null; }
   }
   document.addEventListener('pointerdown', unlockAudioEngine, { passive: true });
+  document.addEventListener('touchstart', unlockAudioEngine, { passive: true });
   document.addEventListener('keydown', unlockAudioEngine, { passive: true });
 
   async function playNotifySound(mode) {
     if (!mode || mode === 'none') return;
     try {
       const ctx = unlockAudioEngine();
-      if (!ctx) return;
+      if (!ctx) {
+        pendingNotifySound = mode;
+        return;
+      }
       if (ctx.state === 'suspended') {
         await ctx.resume().catch(() => {});
       }
+      if (ctx.state !== 'running') {
+        pendingNotifySound = mode;
+        return;
+      }
+      pendingNotifySound = null;
       const now = ctx.currentTime + 0.02;
+
       const tone = (freqStart, freqEnd, startOffset, dur, gainVal = 0.28, type = 'sine') => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -1618,15 +1641,22 @@
           saveNodesCache = [];
         }
       }
-      if (remoteSt && typeof remoteSt === 'object' && wasInitialPulled && !forcePush) {
+      const beforeObj = JSON.parse(beforeJson);
+      const hasPriorLocal = Boolean(
+        Number(beforeObj.updatedAt || 0) > 0 ||
+        (beforeObj.messages && beforeObj.messages.length > 0) ||
+        (beforeObj.filesNodes && beforeObj.filesNodes.length > 0) ||
+        (beforeObj.mapNodes && beforeObj.mapNodes.length > 0)
+      );
+      if (remoteSt && typeof remoteSt === 'object' && (wasInitialPulled || hasPriorLocal) && !forcePush) {
 
-        const beforeObj = JSON.parse(beforeJson);
         let newTotal = 0;
         const bumpUnread = (tId, cnt) => {
           if (!tId || cnt <= 0) return;
           newTotal += cnt;
-          if (tId !== activeTab) unreadCounts[tId] = (unreadCounts[tId] || 0) + cnt;
+          if (tId !== activeTab || !wasInitialPulled) unreadCounts[tId] = (unreadCounts[tId] || 0) + cnt;
         };
+
 
         const oldMsgIds = new Set((beforeObj.messages || []).map(m => m && m.id));
         const addedByTab = {};
