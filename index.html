@@ -694,6 +694,8 @@
   let saveNodesCache = [];
   let editingMsgId = null;
   let selectedMsgIds = new Set();
+  let chatVisibleLimitByTab = {};
+
   let pushDebounceTimer = null;
   const SOUND_MODE_KEY = 'hub_antichaos_sound_mode';
   const UNREAD_KEY = 'hub_antichaos_unread_ids_v2';
@@ -1296,10 +1298,17 @@
       return Array.from(map.values());
     }
 
+    const maxDelAgeMs = 365 * 24 * 60 * 60 * 1000;
+    const cutoffDelTs = nowSynced() - maxDelAgeMs;
     const keptDelIds = Object.keys(mergedDelLog)
+      .filter(id => {
+        const ts = Number(mergedDelLog[id] || 0);
+        return ts <= 1 || ts >= cutoffDelTs;
+      })
       .sort((a, b) => Number(mergedDelLog[a] || 0) - Number(mergedDelLog[b] || 0));
     const trimmedDelLog = {};
     keptDelIds.forEach(id => { trimmedDelLog[id] = mergedDelLog[id]; });
+
 
 
     const useLocalEditor = localSt.editorUpdatedAt >= remoteSt.editorUpdatedAt;
@@ -1399,10 +1408,10 @@
   }
   const formatNowTime = () => new Date().toTimeString().slice(0, 8);
 
-  async function ghFetch(url, options = {}, retries = 2) {
+  async function ghFetch(url, options = {}, retries = 2, timeoutMs = 15000) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const method = String((options && options.method) || 'GET').toUpperCase();
         const baseHeaders = {
@@ -1569,75 +1578,96 @@
   }
 
   function arrayBufToBase64Fast(buf) {
-    const bytes = new Uint8Array(buf);
-    const chunks = [];
+    let bytes = new Uint8Array(buf);
+    let chunks = [];
     for (let i = 0; i < bytes.length; i += 32768) {
       chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)));
     }
-    return btoa(chunks.join(''));
+    bytes = null;
+    const joined = chunks.join('');
+    chunks = null;
+    return btoa(joined);
   }
 
   async function encryptBufferAes(pass, arrayBuf) {
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const key = await deriveAesKey(pass, salt.buffer, 150000);
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, arrayBuf);
+    let ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, arrayBuf);
+    const cB64 = arrayBufToBase64Fast(ct);
+    ct = null;
     return JSON.stringify({
       v: 1,
       alg: 'AES-GCM-256',
       s: bufToB64(salt.buffer),
       iv: bufToB64(iv.buffer),
-      c: arrayBufToBase64Fast(ct)
+      c: cB64
     });
   }
 
   async function decryptBufferAes(pass, packedJson) {
-    const obj = typeof packedJson === 'string' ? JSON.parse(packedJson) : packedJson;
+    let obj = typeof packedJson === 'string' ? JSON.parse(packedJson) : packedJson;
     if (!obj || !obj.s || !obj.iv || !obj.c) throw new Error('INVALID_CIPHER');
     const saltBuf = b64ToBuf(obj.s);
     const ivBuf = new Uint8Array(b64ToBuf(obj.iv));
-    const cBuf = b64ToBuf(obj.c);
+    let cBuf = b64ToBuf(obj.c);
+    obj = null;
     const key = await deriveAesKey(pass, saltBuf, 150000);
-    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBuf }, key, cBuf);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ivBuf }, key, cBuf);
+    cBuf = null;
+    return plainBuf;
   }
 
   async function uploadEncryptedFileToCloud(fileId, arrayBuf) {
-    if (!ghToken || !cloudPass) return false;
-    const repoPath = await resolveRepoFullPath();
-    const packed = await encryptBufferAes(cloudPass, arrayBuf);
-    const filePath = 'vault/files/' + fileId + '.enc';
-    const url = GH_API_BASE + '/repos/' + repoPath + '/contents/' + filePath;
-    let existingSha = '';
-    const checkRes = await ghFetch(url + '?t=' + Date.now());
-    if (checkRes.ok) {
-      const cur = await checkRes.json();
-      existingSha = cur.sha || '';
+    if (!ghToken || !cloudPass) return { ok: false, reason: 'Облако не подключено' };
+    try {
+      const repoPath = await resolveRepoFullPath();
+      let packed = await encryptBufferAes(cloudPass, arrayBuf);
+      const filePath = 'vault/files/' + fileId + '.enc';
+      const url = GH_API_BASE + '/repos/' + repoPath + '/contents/' + filePath;
+      let existingSha = '';
+      const checkRes = await ghFetch(url + '?t=' + Date.now(), {}, 1, 15000);
+      if (checkRes.ok) {
+        const cur = await checkRes.json();
+        existingSha = cur.sha || '';
+      }
+      const b64Content = strToB64Utf8(packed);
+      packed = null;
+      let bodyStr = JSON.stringify(existingSha
+        ? { message: 'upload file ' + fileId, content: b64Content, sha: existingSha }
+        : { message: 'upload file ' + fileId, content: b64Content }
+      );
+      const res = await ghFetch(url, { method: 'PUT', body: bodyStr }, 1, 90000);
+      bodyStr = null;
+      if (res.ok) return { ok: true, reason: '' };
+      return { ok: false, reason: 'Ошибка сервера GitHub (код ' + res.status + ')' };
+    } catch (err) {
+      if (err && err.name === 'AbortError') return { ok: false, reason: 'Превышено время ожидания сети (90 сек.)' };
+      return { ok: false, reason: 'Сбой связи с облаком или нехватка памяти устройства' };
     }
-    const bodyObj = { message: 'upload file ' + fileId, content: strToB64Utf8(packed) };
-    if (existingSha) bodyObj.sha = existingSha;
-    const res = await ghFetch(url, { method: 'PUT', body: JSON.stringify(bodyObj) });
-    return res.ok;
   }
 
   async function downloadEncryptedFileFromCloud(fileId) {
     if (!ghToken || !cloudPass) return null;
     const repoPath = await resolveRepoFullPath();
     const url = GH_API_BASE + '/repos/' + repoPath + '/contents/vault/files/' + fileId + '.enc?t=' + Date.now();
-    const res = await ghFetch(url);
+    const res = await ghFetch(url, {}, 1, 90000);
     if (!res.ok) return null;
     const data = await res.json();
     let rawPacked = '';
     if (data.content) {
       rawPacked = b64ToStrUtf8(data.content);
     } else if (data.git_url) {
-      const blobRes = await ghFetch(data.git_url);
+      const blobRes = await ghFetch(data.git_url, {}, 1, 90000);
       if (!blobRes.ok) return null;
       const blobData = await blobRes.json();
       if (!blobData.content) return null;
       rawPacked = b64ToStrUtf8(blobData.content);
     }
     if (!rawPacked) return null;
-    return decryptBufferAes(cloudPass, rawPacked);
+    const outBuf = await decryptBufferAes(cloudPass, rawPacked);
+    rawPacked = null;
+    return outBuf;
   }
 
   async function deleteEncryptedFileFromCloud(fileId) {
@@ -2522,10 +2552,28 @@
     `;
 
     const feed = document.getElementById('chatFeed');
+    const visLimit = Number(chatVisibleLimitByTab[tabObj.id] || 100);
+    const hiddenCount = Math.max(0, items.length - visLimit);
+    const visibleItems = hiddenCount > 0 ? items.slice(hiddenCount) : items;
+
     if (items.length === 0) {
       feed.innerHTML = `<div style="text-align:center; color:#8d94a5; padding:28px 12px; font-size:14px;">Пока пусто. Напишите первую заметку ниже.</div>`;
     } else {
-      items.forEach(m => {
+      if (hiddenCount > 0) {
+        const moreWrap = document.createElement('div');
+        moreWrap.style.cssText = 'display:flex; justify-content:center; padding:4px 0 6px 0;';
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'btn btn-sm';
+        moreBtn.textContent = 'Показать более ранние записи (скрыто: ' + hiddenCount + ')';
+        moreBtn.onclick = () => {
+          chatVisibleLimitByTab[tabObj.id] = visLimit + 100;
+          renderChatView(container, tabObj, true);
+        };
+        moreWrap.appendChild(moreBtn);
+        feed.appendChild(moreWrap);
+      }
+      visibleItems.forEach(m => {
         const isSelected = selectedMsgIds.has(m.id);
         const card = document.createElement('div');
         card.className = 'msg-card' + (editingMsgId === m.id ? ' editing-target' : '') + (isSelected ? ' selected-target' : '');
@@ -4190,14 +4238,20 @@
           }
           const now = Date.now();
           const id = 'file_' + now + '_' + Math.random().toString(36).slice(2, 6);
-          const buf = await f.arrayBuffer();
+          let buf = await f.arrayBuffer();
           const mime = f.type || 'application/octet-stream';
           await idbSet('vault_blob_' + id, { buf, type: mime });
           let synced = false;
           if (ghToken && cloudPass) {
-            synced = await uploadEncryptedFileToCloud(id, buf);
+            const upRes = await uploadEncryptedFileToCloud(id, buf);
+            synced = upRes.ok;
+            if (!upRes.ok) {
+              await uiAlert('Файл «' + f.name + '» сохранён локально на устройстве, но не ушёл в облако: ' + upRes.reason, 'Ошибка отправки файла');
+            }
           }
+          buf = null;
           state.filesNodes.push({ id, title: f.name, size: f.size, mime, folderId: currentFilesFolderId || null, cloudSynced: synced, updatedAt: now });
+
         }
         addBtn.disabled = false;
         addBtn.textContent = '+ Добавить файл';
@@ -4880,7 +4934,8 @@
     window.addEventListener('pageshow', triggerWakeSync);
 
     if (ghToken && cloudPass) await syncWithCloud(false); else setCloudBadge('local', 'Локальный режим');
-    setInterval(triggerWakeSync, 5000);
+    setInterval(triggerWakeSync, 15000);
+
 
   }
 
