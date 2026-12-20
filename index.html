@@ -1247,15 +1247,18 @@
     activeMapTextId = null;
     searchQuery = '';
     activeTab = 'main';
+    unreadCounts = {};
+    saveUnreadCounts();
     state = {
       messages: [], deletedIds: [], deletedLog: {}, customTabs: [],
       mapNodes: [], mapDrawing: '', mapDrawingUpdatedAt: 0, mapSheets: [],
-      filesNodes: [], archiveItems: [],
+      filesNodes: [], filesFolders: [], archiveItems: [],
 
-      editorText: '', editorFile1Name: 'Файл 1', editorText2: '', editorFile2Name: 'Файл 2', editorUpdatedAt: 0,
+      editorText: '', editorRichHtml: '', editorFile1Name: 'Файл 1', editorText2: '', editorFile2Name: 'Файл 2', editorCompareOpen: false, editorUpdatedAt: 0,
       saveCipher: null, saveVerifier: null, saveUpdatedAt: 0,
       sessionEpoch: 0, updatedAt: 0
     };
+
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
     const sInp = document.getElementById('searchInput');
     if (sInp) sInp.value = '';
@@ -1786,9 +1789,10 @@
 
       let countText = '';
       if (t.type === 'chat') { const cnt = state.messages.filter(m => m.tab === t.id).length; if (cnt > 0) countText = String(cnt); }
-      else if (t.type === 'map' && state.mapNodes.length > 0) countText = String(state.mapNodes.length);
+      else if (t.type === 'map' && state.mapSheets.length > 0) countText = String(state.mapSheets.length);
       else if (t.type === 'files' && state.filesNodes.length > 0) countText = String(state.filesNodes.length);
       else if (t.type === 'archive' && state.archiveItems.length > 0) countText = String(state.archiveItems.length);
+
 
       const titleSpan = document.createElement('span');
       titleSpan.textContent = t.name;
@@ -4071,6 +4075,7 @@
 
   function renderSaveView(container, tabObj) {
     const hasVault = Boolean(state.saveCipher || state.saveVerifier);
+    const isDesktopScreen = window.innerWidth > 820;
     if (!saveUnlocked) {
       container.innerHTML = `
         <div class="section-head"><h2 class="section-title">Save</h2><div class="section-tools"><button type="button" class="btn btn-sm mobile-top-jump" id="jumpTabsBtn">↑ Вкладки</button></div></div>
@@ -4081,9 +4086,10 @@
           ${!hasVault ? `<div class="pass-row"><input type="password" id="savePass2" class="pass-input" placeholder="Повторите мастер-пароль..."><button type="button" class="eye-btn" id="eyeBtn2">${eyeSvgHtml(false)}</button></div>` : ''}
           <div id="saveErrBox" style="color:#b53838; font-size:13px; display:none;"></div>
           <button type="button" class="btn btn-primary" id="unlockSaveBtn">${hasVault ? 'Открыть Save' : 'Создать и войти'}</button>
-          ${hasVault ? `<button type="button" class="btn btn-danger-outline btn-sm" id="resetSaveBtn">Сбросить пароль Save (создать заново)</button>` : ''}
+          ${hasVault && isDesktopScreen ? `<button type="button" class="btn btn-danger-outline btn-sm" id="resetSaveBtn">Сбросить пароль Save (создать заново)</button>` : ''}
         </div>
       `;
+
       const jumpBtn = document.getElementById('jumpTabsBtn');
       if (jumpBtn) jumpBtn.onclick = () => document.getElementById('tabsCard').scrollIntoView({ behavior: 'smooth' });
       const bindEye = (bId, iId) => {
@@ -4684,14 +4690,20 @@
       const appleLink = document.getElementById('appleTouchIconLink');
       if (appleLink) appleLink.href = appleIcon192;
 
+      const startCleanUrl = location.href.split('#')[0].split('?')[0];
       const manifestObj = {
+        id: startCleanUrl,
         name: 'Хаб-антихаос',
         short_name: 'Хаб',
-        start_url: location.href.split('#')[0],
+        start_url: startCleanUrl,
         scope: './',
         display: 'standalone',
+        launch_handler: {
+          client_mode: ['focus-existing', 'auto']
+        },
         background_color: '#f4f5f9',
         theme_color: '#6c63ff',
+
         icons: [
           { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
           { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
