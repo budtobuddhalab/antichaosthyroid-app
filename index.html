@@ -1149,11 +1149,10 @@
     }
 
     const keptDelIds = Object.keys(mergedDelLog)
-
-      .sort((a, b) => Number(mergedDelLog[a] || 0) - Number(mergedDelLog[b] || 0))
-      .slice(-500);
+      .sort((a, b) => Number(mergedDelLog[a] || 0) - Number(mergedDelLog[b] || 0));
     const trimmedDelLog = {};
     keptDelIds.forEach(id => { trimmedDelLog[id] = mergedDelLog[id]; });
+
 
     const useLocalEditor = localSt.editorUpdatedAt >= remoteSt.editorUpdatedAt;
     const localHasSave = Boolean(localSt.saveCipher || localSt.saveVerifier);
@@ -1250,14 +1249,20 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);
       try {
+        const method = String((options && options.method) || 'GET').toUpperCase();
+        const baseHeaders = {
+          'Authorization': 'Bearer ' + ghToken,
+          'Accept': 'application/vnd.github+json'
+        };
+        if (method !== 'GET' && method !== 'HEAD') {
+          baseHeaders['Content-Type'] = 'application/json';
+        }
         const res = await fetch(url, Object.assign({}, options, {
           signal: controller.signal,
-          headers: Object.assign({
-            'Authorization': 'Bearer ' + ghToken,
-            'Accept': 'application/vnd.github+json',
-            'Content-Type': 'application/json'
-          }, options.headers || {})
+          cache: 'no-store',
+          headers: Object.assign(baseHeaders, options.headers || {})
         }));
+
         clearTimeout(timer);
         const srvDate = res.headers && res.headers.get('date');
         if (srvDate) {
@@ -1342,12 +1347,20 @@
     }
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) throw new Error('AUTH_ERROR');
-      throw new Error('NET_ERROR');
+      throw new Error('NET_ERROR_' + res.status);
     }
     const data = await res.json();
     cloudStateSha = data.sha || '';
-    if (!data.content) return null;
-    const rawFileStr = b64ToStrUtf8(data.content);
+    let rawFileStr = '';
+    if (data.content) {
+      rawFileStr = b64ToStrUtf8(data.content);
+    } else if (data.git_url) {
+      const blobRes = await ghFetch(data.git_url);
+      if (!blobRes.ok) throw new Error('NET_ERROR_' + blobRes.status);
+      const blobData = await blobRes.json();
+      if (blobData && blobData.content) rawFileStr = b64ToStrUtf8(blobData.content);
+    }
+    if (!rawFileStr) return null;
     try {
       const plainJson = await decryptStringAes(cloudPass, rawFileStr);
       return JSON.parse(plainJson);
@@ -1360,29 +1373,44 @@
     if (!ghToken || !cloudPass) return;
     const repoPath = await resolveRepoFullPath();
     const encryptedPayload = await encryptStringAes(cloudPass, JSON.stringify(state));
+    const encodedContent = strToB64Utf8(encryptedPayload);
     const url = GH_API_BASE + '/repos/' + repoPath + '/contents/' + CLOUD_STATE_PATH;
-    const bodyObj = {
-      message: 'sync state ' + new Date().toISOString(),
-      content: strToB64Utf8(encryptedPayload)
-    };
-    if (cloudStateSha) bodyObj.sha = cloudStateSha;
 
-    let res = await ghFetch(url, { method: 'PUT', body: JSON.stringify(bodyObj) });
-    if (res.status === 409) {
-      const checkRes = await ghFetch(url + '?t=' + Date.now());
-      if (checkRes.ok) {
-        const cur = await checkRes.json();
-        cloudStateSha = cur.sha || '';
-        if (cloudStateSha) bodyObj.sha = cloudStateSha;
-        res = await ghFetch(url, { method: 'PUT', body: JSON.stringify(bodyObj) });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (!cloudStateSha) {
+        const initCheck = await ghFetch(url + '?t=' + Date.now());
+        if (initCheck.ok) {
+          const curInit = await initCheck.json();
+          cloudStateSha = curInit.sha || '';
+        }
       }
-    }
-    if (!res.ok) {
+      const bodyObj = {
+        message: 'sync state ' + new Date().toISOString(),
+        content: encodedContent
+      };
+      if (cloudStateSha) bodyObj.sha = cloudStateSha;
+
+      const res = await ghFetch(url, { method: 'PUT', body: JSON.stringify(bodyObj) });
+      if (res.ok) {
+        const saved = await res.json();
+        if (saved && saved.content && saved.content.sha) cloudStateSha = saved.content.sha;
+        return;
+      }
       if (res.status === 401 || res.status === 403) throw new Error('AUTH_ERROR');
-      throw new Error('PATCH_ERROR');
+      if (res.status === 409 || res.status === 422) {
+        const checkRes = await ghFetch(url + '?t=' + Date.now());
+        if (checkRes.ok) {
+          const cur = await checkRes.json();
+          cloudStateSha = cur.sha || '';
+        } else if (checkRes.status === 404) {
+          cloudStateSha = '';
+        }
+        await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
+        continue;
+      }
+      throw new Error('PUSH_HTTP_' + res.status);
     }
-    const saved = await res.json();
-    if (saved && saved.content && saved.content.sha) cloudStateSha = saved.content.sha;
+    throw new Error('CONFLICT_ERROR');
   }
 
   function arrayBufToBase64Fast(buf) {
@@ -1625,12 +1653,17 @@
       return true;
     } catch (err) {
       cloudConnected = false;
-      if (err && err.message === 'AUTH_ERROR') setCloudBadge('error', 'Неверный токен');
-      else if (err && err.message === 'REPO_NOT_FOUND') setCloudBadge('error', 'Репозиторий не найден');
-      else if (err && err.message === 'DECRYPT_ERROR') setCloudBadge('error', 'Неверный пароль облака');
-      else setCloudBadge('error', 'Ошибка облака');
+      const msg = (err && err.message) || '';
+      if (msg === 'AUTH_ERROR') setCloudBadge('error', 'Неверный токен');
+      else if (msg === 'REPO_NOT_FOUND') setCloudBadge('error', 'Репозиторий не найден');
+      else if (msg === 'DECRYPT_ERROR') setCloudBadge('error', 'Неверный пароль облака');
+      else if (msg === 'CONFLICT_ERROR') setCloudBadge('error', 'Конфликт записи (повтор...)');
+      else if (msg.startsWith('PUSH_HTTP_') || msg.startsWith('NET_ERROR_')) setCloudBadge('error', 'Сбой сети (' + msg.replace(/\D+/g, '') + ')');
+      else if (err && err.name === 'AbortError') setCloudBadge('error', 'Таймаут сети');
+      else setCloudBadge('error', 'Ошибка связи с облаком');
       return false;
     } finally { syncInProgress = false; }
+
   }
 
   function commitChange(immediate = false) {
@@ -4226,20 +4259,32 @@
 
         state.messages = state.messages.filter(m => m.tab !== tabObj.id);
       } else if (tabObj.type === 'map') {
+        const now = nowSynced();
         state.mapNodes.forEach(n => {
           if ((n.text || n.title || '').trim()) {
             sendToArchive({ kind: 'map', origId: n.id, sourceTabId: 'map', sourceLabel: 'Карта', data: Object.assign({}, n, { title: 'Надпись на Карте' }) });
-            markDeletedId(n.id);
-
           }
+          markDeletedId(n.id, now);
         });
-        state.mapNodes = []; activeMapTextId = null; state.mapDrawing = ''; state.mapDrawingUpdatedAt = Date.now();
+        state.mapSheets.forEach(s => {
+          if (s && s.id && s.id !== 'sheet_1') markDeletedId(s.id, now);
+        });
+        state.mapNodes = [];
+        activeMapTextId = null;
+        activeMapSheetId = 'sheet_1';
+        state.mapDrawing = '';
+        state.mapDrawingUpdatedAt = now;
+        state.mapSheets = [{ id: 'sheet_1', name: 'Лист 1', drawing: '', updatedAt: now }];
       } else if (tabObj.type === 'editor') {
         const combined = [state.editorText, state.editorText2].filter(s => s && s.trim()).join('\n\n---\n\n');
-        if (combined) sendToArchive({ kind: 'editor', origId: 'editor_' + Date.now(), sourceTabId: 'editor', sourceLabel: 'Редактор', data: { text: combined } });
-        state.editorText = ''; state.editorFile1Name = 'Файл 1';
-        state.editorText2 = ''; state.editorFile2Name = 'Файл 2';
-        state.editorUpdatedAt = Date.now();
+        if (combined) sendToArchive({ kind: 'editor', origId: 'editor_' + nowSynced(), sourceTabId: 'editor', sourceLabel: 'Редактор', data: { text: combined } });
+        editingVaultFileId = null;
+        state.editorText = '';
+        state.editorRichHtml = '';
+        state.editorFile1Name = 'Файл 1';
+        state.editorText2 = '';
+        state.editorFile2Name = 'Файл 2';
+        state.editorUpdatedAt = nowSynced();
       } else if (tabObj.type === 'files') {
         for (const n of state.filesNodes) {
           sendToArchive({ kind: 'file', origId: n.id, sourceTabId: 'files', sourceLabel: 'Файлы', data: n });
