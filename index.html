@@ -1118,20 +1118,48 @@
   }
 
 
-  function loadLocalState() {
+  async function loadLocalState() {
+    let loadedObj = null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') state = Object.assign({}, state, parsed);
+      const idbRaw = await idbGet(STORAGE_KEY);
+      if (idbRaw) {
+        loadedObj = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw;
       }
     } catch (e) {}
+
+    if (!loadedObj) {
+      try {
+        const legacyRaw = localStorage.getItem(STORAGE_KEY);
+        if (legacyRaw) {
+          loadedObj = JSON.parse(legacyRaw);
+          if (loadedObj && typeof loadedObj === 'object') {
+            await idbSet(STORAGE_KEY, loadedObj);
+            localStorage.removeItem(STORAGE_KEY);
+          }
+        }
+      } catch (e) {}
+    } else {
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    }
+
+    if (loadedObj && typeof loadedObj === 'object') {
+      state = Object.assign({}, state, loadedObj);
+    }
     normalizeState(state);
   }
-  function saveLocalState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {}
+
+  let localSaveTimer = null;
+  function saveLocalState(immediate = false) {
+    if (immediate) {
+      if (localSaveTimer) { clearTimeout(localSaveTimer); localSaveTimer = null; }
+      idbSet(STORAGE_KEY, state);
+      return;
+    }
+    if (localSaveTimer) clearTimeout(localSaveTimer);
+    localSaveTimer = setTimeout(() => {
+      localSaveTimer = null;
+      idbSet(STORAGE_KEY, state);
+    }, 250);
   }
 
 
@@ -1345,8 +1373,11 @@
       sessionEpoch: 0, updatedAt: 0
     };
 
+    if (localSaveTimer) { clearTimeout(localSaveTimer); localSaveTimer = null; }
+    await idbDel(STORAGE_KEY);
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
     const sInp = document.getElementById('searchInput');
+
     if (sInp) sInp.value = '';
     const sClr = document.getElementById('searchClearBtn');
     if (sClr) sClr.classList.remove('visible');
@@ -4834,8 +4865,9 @@
   async function init() {
     setupStandalonePwa();
 
-    loadLocalState();
+    await loadLocalState();
     await loadCloudConfigEverywhere(); setupGlobalEvents(); renderTabs(); renderActiveView();
+
 
 
     const triggerWakeSync = () => {
