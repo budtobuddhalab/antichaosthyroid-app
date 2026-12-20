@@ -696,16 +696,101 @@
   let selectedMsgIds = new Set();
   let pushDebounceTimer = null;
   const SOUND_MODE_KEY = 'hub_antichaos_sound_mode';
-  const UNREAD_KEY = 'hub_antichaos_unread_counts';
+  const UNREAD_KEY = 'hub_antichaos_unread_ids_v2';
   let soundMode = 'none';
   try { soundMode = localStorage.getItem(SOUND_MODE_KEY) || 'none'; } catch (e) {}
-  let unreadCounts = {};
+  let unreadIds = {};
   try {
     const savedUnread = JSON.parse(localStorage.getItem(UNREAD_KEY) || '{}');
-    if (savedUnread && typeof savedUnread === 'object') unreadCounts = savedUnread;
+    if (savedUnread && typeof savedUnread === 'object') {
+      Object.keys(savedUnread).forEach(k => {
+        if (Array.isArray(savedUnread[k])) unreadIds[k] = savedUnread[k].filter(Boolean);
+      });
+    }
   } catch (e) {}
-  function saveUnreadCounts() {
-    try { localStorage.setItem(UNREAD_KEY, JSON.stringify(unreadCounts)); } catch (e) {}
+
+  function saveUnreadIds() {
+    try { localStorage.setItem(UNREAD_KEY, JSON.stringify(unreadIds)); } catch (e) {}
+  }
+
+  function addUnreadItem(tabId, itemId) {
+    if (!tabId || !itemId || tabId === activeTab) return;
+    if (!Array.isArray(unreadIds[tabId])) unreadIds[tabId] = [];
+    if (!unreadIds[tabId].includes(itemId)) unreadIds[tabId].push(itemId);
+  }
+
+  function pruneUnreadIds() {
+    const validByTab = {
+      map: new Set([
+        ...(state.mapNodes || []).map(n => n && n.id),
+        ...(state.mapSheets || []).map(s => s && s.id)
+      ]),
+      files: new Set([
+        ...(state.filesNodes || []).map(f => f && f.id),
+        ...(state.filesFolders || []).map(fd => fd && fd.id)
+      ]),
+      editor: new Set(Number(state.editorUpdatedAt || 0) > 0 ? ['ed_' + state.editorUpdatedAt] : []),
+      save: new Set(Number(state.saveUpdatedAt || 0) > 0 ? ['sv_' + state.saveUpdatedAt] : [])
+    };
+    (state.messages || []).forEach(m => {
+      if (!m || !m.id) return;
+      const tId = m.tab || 'main';
+      if (!validByTab[tId]) validByTab[tId] = new Set();
+      validByTab[tId].add(m.id);
+    });
+
+    let changed = false;
+    Object.keys(unreadIds).forEach(tId => {
+      if (tId === activeTab) {
+        delete unreadIds[tId];
+        changed = true;
+        return;
+      }
+      const validSet = validByTab[tId];
+      if (!validSet || validSet.size === 0) {
+        delete unreadIds[tId];
+        changed = true;
+        return;
+      }
+      const beforeLen = unreadIds[tId].length;
+      unreadIds[tId] = unreadIds[tId].filter(id => validSet.has(id));
+      if (unreadIds[tId].length !== beforeLen) changed = true;
+      if (unreadIds[tId].length === 0) {
+        delete unreadIds[tId];
+        changed = true;
+      }
+    });
+    if (changed) saveUnreadIds();
+  }
+
+  function cleanupStaleVaultBlobs() {
+    return new Promise(resolve => {
+      try {
+        const keepIds = new Set();
+        (state.filesNodes || []).forEach(f => { if (f && f.id) keepIds.add('vault_blob_' + f.id); });
+        (state.archiveItems || []).forEach(a => {
+          if (a && a.kind === 'file' && a.data && a.data.id) keepIds.add('vault_blob_' + a.data.id);
+        });
+        const req = indexedDB.open('HubAntichaosAuthDB', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('kv');
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('kv', 'readwrite');
+          const store = tx.objectStore('kv');
+          const keysReq = store.getAllKeys();
+          keysReq.onsuccess = () => {
+            (keysReq.result || []).forEach(k => {
+              if (typeof k === 'string' && k.startsWith('vault_blob_') && !keepIds.has(k)) {
+                store.delete(k);
+              }
+            });
+          };
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        };
+        req.onerror = () => resolve();
+      } catch (e) { resolve(); }
+    });
   }
 
 
@@ -1247,8 +1332,9 @@
     activeMapTextId = null;
     searchQuery = '';
     activeTab = 'main';
-    unreadCounts = {};
-    saveUnreadCounts();
+    unreadIds = {};
+    saveUnreadIds();
+
     state = {
       messages: [], deletedIds: [], deletedLog: {}, customTabs: [],
       mapNodes: [], mapDrawing: '', mapDrawingUpdatedAt: 0, mapSheets: [],
@@ -1652,49 +1738,65 @@
         (beforeObj.mapNodes && beforeObj.mapNodes.length > 0)
       );
       if (remoteSt && typeof remoteSt === 'object' && (wasInitialPulled || hasPriorLocal) && !forcePush) {
-
         let newTotal = 0;
-        const bumpUnread = (tId, cnt) => {
-          if (!tId || cnt <= 0) return;
-          newTotal += cnt;
-          if (tId !== activeTab || !wasInitialPulled) unreadCounts[tId] = (unreadCounts[tId] || 0) + cnt;
-        };
-
 
         const oldMsgIds = new Set((beforeObj.messages || []).map(m => m && m.id));
-        const addedByTab = {};
         (state.messages || []).forEach(m => {
           if (m && m.id && !oldMsgIds.has(m.id)) {
             const tId = m.tab || 'main';
-            addedByTab[tId] = (addedByTab[tId] || 0) + 1;
+            newTotal++;
+            addUnreadItem(tId, m.id);
           }
         });
-        Object.keys(addedByTab).forEach(tId => bumpUnread(tId, addedByTab[tId]));
 
         const oldMapIds = new Set((beforeObj.mapNodes || []).map(n => n && n.id));
-        const newMapNodesCnt = (state.mapNodes || []).filter(n => n && n.id && !oldMapIds.has(n.id)).length;
+        (state.mapNodes || []).forEach(n => {
+          if (n && n.id && !oldMapIds.has(n.id)) {
+            newTotal++;
+            addUnreadItem('map', n.id);
+          }
+        });
+
         const oldSheetIds = new Set((beforeObj.mapSheets || []).map(s => s && s.id));
-        const newSheetsCnt = (state.mapSheets || []).filter(s => s && s.id && !oldSheetIds.has(s.id)).length;
-        bumpUnread('map', newMapNodesCnt + newSheetsCnt);
+        (state.mapSheets || []).forEach(s => {
+          if (s && s.id && !oldSheetIds.has(s.id)) {
+            newTotal++;
+            addUnreadItem('map', s.id);
+          }
+        });
 
         const oldFileIds = new Set((beforeObj.filesNodes || []).map(f => f && f.id));
-        const newFileCnt = (state.filesNodes || []).filter(f => f && f.id && !oldFileIds.has(f.id)).length;
+        (state.filesNodes || []).forEach(f => {
+          if (f && f.id && !oldFileIds.has(f.id)) {
+            newTotal++;
+            addUnreadItem('files', f.id);
+          }
+        });
+
         const oldFolderIds = new Set((beforeObj.filesFolders || []).map(fd => fd && fd.id));
-        const newFolderCnt = (state.filesFolders || []).filter(fd => fd && fd.id && !oldFolderIds.has(fd.id)).length;
-        bumpUnread('files', newFileCnt + newFolderCnt);
+        (state.filesFolders || []).forEach(fd => {
+          if (fd && fd.id && !oldFolderIds.has(fd.id)) {
+            newTotal++;
+            addUnreadItem('files', fd.id);
+          }
+        });
 
         if (Number(state.editorUpdatedAt || 0) > Number(beforeObj.editorUpdatedAt || 0)) {
-          bumpUnread('editor', 1);
+          newTotal++;
+          addUnreadItem('editor', 'ed_' + state.editorUpdatedAt);
         }
         if (Number(state.saveUpdatedAt || 0) > Number(beforeObj.saveUpdatedAt || 0)) {
-          bumpUnread('save', 1);
+          newTotal++;
+          addUnreadItem('save', 'sv_' + state.saveUpdatedAt);
         }
 
         if (newTotal > 0) {
-          saveUnreadCounts();
+          saveUnreadIds();
           playNotifySound(soundMode);
         }
       }
+      pruneUnreadIds();
+      cleanupStaleVaultBlobs();
 
       const afterJson = JSON.stringify(state);
       if (forcePush || !remoteSt || afterJson !== JSON.stringify(remoteSt)) await pushStateToCloud();
@@ -1801,7 +1903,7 @@
 
       const rightWrap = document.createElement('span');
       rightWrap.style.cssText = 'display:inline-flex;align-items:center;gap:4px;';
-      const uCnt = Number(unreadCounts[t.id] || 0);
+      const uCnt = Array.isArray(unreadIds[t.id]) ? unreadIds[t.id].length : 0;
       if (uCnt > 0) {
         const uEl = document.createElement('span');
         uEl.className = 'tab-unread-pill';
@@ -1824,10 +1926,10 @@
           sendToArchive({ kind: 'tab', origId: t.id, sourceTabId: t.id, sourceLabel: 'Вкладка «' + t.name + '»', data: { tab: t, messages: tabMsgs } });
           state.messages = state.messages.filter(m => m.tab !== t.id);
           state.customTabs = state.customTabs.filter(ct => ct.id !== t.id);
-          delete unreadCounts[t.id];
+          delete unreadIds[t.id];
+          saveUnreadIds();
           if (activeTab === t.id) activeTab = 'main';
           commitChange(true); renderTabs(); renderActiveView();
-
         };
         rightWrap.appendChild(delSpan);
       }
@@ -1837,14 +1939,13 @@
         editingMsgId = null;
         selectedMsgIds.clear();
         if (searchQuery) {
-
           searchQuery = '';
           document.getElementById('searchInput').value = '';
           document.getElementById('searchClearBtn').classList.remove('visible');
         }
-        if (unreadCounts[t.id]) {
-          delete unreadCounts[t.id];
-          saveUnreadCounts();
+        if (unreadIds[t.id]) {
+          delete unreadIds[t.id];
+          saveUnreadIds();
         }
         activeTab = t.id; renderTabs(); renderActiveView();
 
@@ -2162,9 +2263,20 @@
     return cleaned.join(' ').replace(/\s{2,}/g, ' ').trim();
   }
 
-  async function extractRichDocFromFile(file) {
-    const name = (file.name || '').toLowerCase();
-    const buf = await file.arrayBuffer();
+  function readBlobAsArrayBuffer(blob) {
+    if (blob && typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(fr.error);
+      fr.readAsArrayBuffer(blob);
+    });
+  }
+
+  async function extractRichDocFromFile(file, overrideName = '') {
+    const name = (overrideName || (file && file.name) || '').toLowerCase();
+    const buf = await readBlobAsArrayBuffer(file);
+
 
     if (name.endsWith('.docx') && window.JSZip) {
       const zip = await JSZip.loadAsync(buf);
@@ -2278,10 +2390,10 @@
     return { html: escapeHtml(plain).replace(/\r?\n/g, '<br>'), text: plain };
   }
 
-  async function extractTextFromFile(file) {
+  async function extractTextFromFile(file, overrideName = '') {
+    const name = (overrideName || (file && file.name) || '').toLowerCase();
+    const buf = await readBlobAsArrayBuffer(file);
 
-    const name = (file.name || '').toLowerCase();
-    const buf = await file.arrayBuffer();
 
     if (name.endsWith('.docx') && window.JSZip) {
       const zip = await JSZip.loadAsync(buf);
@@ -3888,8 +4000,8 @@
         uiAlert('Файл ещё не загружен или недоступен на этом устройстве.', 'Открытие файла');
         return;
       }
-      const fakeFile = new File([blob], fNode.title || 'document.txt', { type: fNode.mime || blob.type || 'text/plain' });
-      const docData = await extractRichDocFromFile(fakeFile);
+      const docData = await extractRichDocFromFile(blob, fNode.title || 'document.txt');
+
       state.editorFile1Name = fNode.title || 'Файл 1';
       state.editorText = docData.text;
       state.editorRichHtml = docData.html;
