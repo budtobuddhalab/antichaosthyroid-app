@@ -761,6 +761,18 @@
   }
   .dt-drawing-controls.open { display: flex; }
   .dt-mini-swatch { width: 19px; height: 19px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+  .dt-select-box {
+    position: absolute; border: 1.5px dashed var(--dt-accent); background: rgba(59, 130, 246, 0.14);
+    border-radius: 6px; pointer-events: none; z-index: 35; display: none;
+  }
+  .dt-group-bar {
+    position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%);
+    pointer-events: auto; background: var(--dt-panel); border: 1px solid var(--dt-border);
+    backdrop-filter: blur(8px); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+    padding: 5px 10px; display: none; align-items: center; gap: 8px; z-index: 46; font-size: 12.5px;
+  }
+  .dt-group-bar.open { display: flex; }
+
   .dt-modal-backdrop {
     position: absolute; inset: 0; background: rgba(0, 0, 0, 0.58); backdrop-filter: blur(2px);
     display: none; align-items: center; justify-content: center; z-index: 60; padding: 12px;
@@ -4824,8 +4836,11 @@
     let draggingDrawing = null, drawingDragOffset = { x: 0, y: 0 }, drawingDragStartScreen = { x: 0, y: 0 }, hasMovedDrawing = false;
     let drawMode = false, isDrawingStroke = false, currentStrokePoints = [], activeMarkerColor = DT_COLORS[2];
     let connectMode = false, connectSourceId = null;
+    let selectMode = false, isMarqueeSelecting = false, marqueeStart = { x: 0, y: 0 };
+    let selectedNodes = new Set(), selectedTexts = new Set(), selectedDrawings = new Set();
     let selectedNodeId = null, selectedTextId = null, selectedDrawingId = null;
     let inlineEditing = null, editingTextNoteId = null;
+
     let editingNodeId = null, pendingCoords = { x: 0, y: 0 }, chosenColor = DT_COLORS[0], tempModalFiles = [];
 
     container.innerHTML = [
@@ -4835,6 +4850,7 @@
             '<button type="button" class="dt-btn" id="dtBtnBack" style="display:none;">⬅ Назад</button>',
             '<button type="button" class="dt-btn dt-btn-primary" id="dtBtnAddFolder">+ Папка</button>',
             '<button type="button" class="dt-btn" id="dtBtnAddText">T Текст</button>',
+            '<button type="button" class="dt-btn" id="dtBtnSelect" title="Выделить группу объектов рамкой">⬚ Выделить</button>',
             '<button type="button" class="dt-btn" id="dtBtnDraw">🖍 Маркер</button>',
             '<button type="button" class="dt-btn" id="dtBtnConnect">↗ Связать</button>',
             '<button type="button" class="dt-btn" id="dtBtnTheme">' + (dtLocalTheme === 'light' ? '🌙 Тёмная' : '☀️ Светлая') + '</button>',
@@ -4844,6 +4860,12 @@
           '</div>',
           '<div class="dt-breadcrumbs" id="dtBreadcrumbs"></div>',
         '</div>',
+        '<div class="dt-group-bar" id="dtGroupBar">',
+          '<span id="dtGroupCount" style="font-weight:700; color:var(--dt-text);">Выбрано: 0</span>',
+          '<button type="button" class="dt-btn" id="dtBtnDeleteGroup" style="padding:3px 8px; color:var(--dt-danger);">✕ Удалить выбранное</button>',
+          '<button type="button" class="dt-btn" id="dtBtnClearGroup" style="padding:3px 8px;">Снять</button>',
+        '</div>',
+
         '<div class="dt-drawing-controls" id="dtDrawingControls">',
           '<span style="font-size:12px; color:var(--dt-muted);">Цвет:</span>',
           '<div id="dtDrawingSwatches" style="display:flex; gap:5px;"></div>',
@@ -4860,14 +4882,18 @@
             '<svg class="dt-svg-layer dt-draw-layer"><g id="dtDrawingsGroup"></g><path id="dtTempDrawing" class="dt-drawing-stroke" d="" style="display:none; pointer-events:none;"></path></svg>',
             '<div id="dtTextsLayer"></div><div id="dtNodesLayer"></div>',
           '</div>',
+          '<div class="dt-select-box" id="dtSelectBox"></div>',
         '</div>',
         '<div class="dt-bottom-overlay">',
           '<div class="dt-pill"><span id="dtHintText">Двойной клик: по папке — войти, по тексту — изменить</span></div>',
           '<div class="dt-pill">',
             '<button type="button" class="dt-zoom-btn" id="dtZoomOut">−</button><span id="dtZoomLabel">100%</span>',
-            '<button type="button" class="dt-zoom-btn" id="dtZoomIn">+</button><button type="button" class="dt-zoom-btn" id="dtZoomReset" style="font-size:12px;">⌂</button>',
+            '<button type="button" class="dt-zoom-btn" id="dtZoomIn">+</button>',
+            '<button type="button" class="dt-zoom-btn" id="dtZoomFit" title="Вместить все объекты на экран" style="font-size:13px;">⤢</button>',
+            '<button type="button" class="dt-zoom-btn" id="dtZoomReset" title="Сбросить масштаб 100%" style="font-size:12px;">⌂</button>',
           '</div>',
         '</div>',
+
         '<div class="dt-modal-backdrop" id="dtModalBackdrop">',
           '<div class="dt-modal">',
             '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">',
@@ -4981,10 +5007,44 @@
       return pts.map((p, i) => (i === 0 ? 'M ' : 'L ') + p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' ');
     }
 
-    function updateDrawingControls() {
-      document.getElementById('dtDrawingControls').classList.toggle('open', Boolean(selectedDrawingId) || drawMode);
-      document.getElementById('dtBtnDeleteDrawing').style.display = selectedDrawingId ? 'inline-flex' : 'none';
+    function clearAllSelections() {
+      selectedNodes.clear(); selectedTexts.clear(); selectedDrawings.clear();
+      selectedNodeId = null; selectedTextId = null; selectedDrawingId = null;
     }
+
+    function updateGroupBar() {
+      const total = selectedNodes.size + selectedTexts.size + selectedDrawings.size;
+      const bar = document.getElementById('dtGroupBar');
+      if (!bar) return;
+      bar.classList.toggle('open', total > 1 && !drawMode);
+      document.getElementById('dtGroupCount').textContent = 'Выбрано: ' + total;
+    }
+
+    function moveSelectedGroupBy(dx, dy) {
+      if (!dx && !dy) return;
+      const now = nowSynced();
+      selectedNodes.forEach(id => {
+        const n = state.dtNodes.find(x => x.id === id);
+        if (n) { n.x += dx; n.y += dy; n.updatedAt = now; }
+      });
+      selectedTexts.forEach(id => {
+        const t = state.dtTexts.find(x => x.id === id);
+        if (t) { t.x += dx; t.y += dy; t.updatedAt = now; }
+      });
+      selectedDrawings.forEach(id => {
+        const d = state.dtDrawings.find(x => x.id === id);
+        if (d) { d.x = (d.x || 0) + dx; d.y = (d.y || 0) + dy; d.updatedAt = now; }
+      });
+      renderNodes(); renderTexts(); renderDrawings(); renderEdges();
+    }
+
+    function updateDrawingControls() {
+      const totalSel = selectedNodes.size + selectedTexts.size + selectedDrawings.size;
+      document.getElementById('dtDrawingControls').classList.toggle('open', (Boolean(selectedDrawingId) && totalSel <= 1) || drawMode);
+      document.getElementById('dtBtnDeleteDrawing').style.display = selectedDrawingId ? 'inline-flex' : 'none';
+      updateGroupBar();
+    }
+
 
     function toggleDrawMode(force = null) {
       drawMode = force !== null ? force : !drawMode;
@@ -5001,8 +5061,9 @@
       const list = state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId);
       list.forEach(dr => {
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        g.setAttribute('class', 'dt-drawing-group' + (dr.id === selectedDrawingId ? ' selected' : ''));
+        g.setAttribute('class', 'dt-drawing-group' + (selectedDrawings.has(dr.id) ? ' selected' : ''));
         g.setAttribute('transform', 'translate(' + (dr.x || 0) + ', ' + (dr.y || 0) + ')');
+
         const dStr = pointsToSvgPath(dr.points);
         const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         hit.setAttribute('d', dStr); hit.setAttribute('class', 'dt-drawing-hit');
@@ -5013,8 +5074,12 @@
 
         g.onpointerdown = (e) => {
           e.stopPropagation();
-          selectedNodeId = null; selectedTextId = null; selectedDrawingId = dr.id;
-
+          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+            if (selectedDrawings.has(dr.id)) selectedDrawings.delete(dr.id); else selectedDrawings.add(dr.id);
+          } else if (!selectedDrawings.has(dr.id)) {
+            clearAllSelections(); selectedDrawings.add(dr.id);
+          }
+          selectedDrawingId = selectedDrawings.size === 1 ? Array.from(selectedDrawings)[0] : null;
           updateDrawingControls();
           draggingDrawing = dr; hasMovedDrawing = false;
           drawingDragStartScreen = { x: e.clientX, y: e.clientY };
@@ -5028,10 +5093,11 @@
           if (!hasMovedDrawing && Math.hypot(e.clientX - drawingDragStartScreen.x, e.clientY - drawingDragStartScreen.y) < 4) return;
           hasMovedDrawing = true;
           const wp = screenToWorld(e.clientX, e.clientY);
-          dr.x = wp.x - drawingDragOffset.x; dr.y = wp.y - drawingDragOffset.y;
-          dr.updatedAt = nowSynced();
-          g.setAttribute('transform', 'translate(' + dr.x + ', ' + dr.y + ')');
+          const dx = (wp.x - drawingDragOffset.x) - (dr.x || 0);
+          const dy = (wp.y - drawingDragOffset.y) - (dr.y || 0);
+          moveSelectedGroupBy(dx, dy);
         };
+
         g.onpointerup = () => {
           if (draggingDrawing && draggingDrawing.id === dr.id) {
             draggingDrawing = null;
@@ -5058,8 +5124,9 @@
       list.forEach(note => {
         const isEd = editingTextNoteId === note.id;
         const el = document.createElement('div');
-        el.className = 'dt-text-note' + (note.id === selectedTextId ? ' selected' : '');
+        el.className = 'dt-text-note' + (selectedTexts.has(note.id) ? ' selected' : '');
         el.style.left = note.x + 'px'; el.style.top = note.y + 'px';
+
         el.style.setProperty('--note-color', note.color || DT_COLORS[0]);
         el.innerHTML = '<div class="dt-text-note-actions"><button type="button" class="dt-node-btn dt-c-btn">🎨</button><button type="button" class="dt-node-btn delete dt-d-btn">✕</button></div>' +
           (isEd ? '<textarea class="dt-inline-note-input"></textarea>' : '<div class="dt-text-note-content"></div>');
@@ -5100,7 +5167,13 @@
         el.onpointerdown = (e) => {
           if (drawMode || e.target.closest('button') || e.target.closest('textarea')) return;
           e.stopPropagation();
-          selectedNodeId = null; selectedDrawingId = null; selectedTextId = note.id; updateDrawingControls();
+          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+            if (selectedTexts.has(note.id)) selectedTexts.delete(note.id); else selectedTexts.add(note.id);
+          } else if (!selectedTexts.has(note.id)) {
+            clearAllSelections(); selectedTexts.add(note.id);
+          }
+          selectedTextId = selectedTexts.size === 1 ? Array.from(selectedTexts)[0] : null;
+          updateDrawingControls();
           draggingText = note; hasMovedText = false; textDragStartScreen = { x: e.clientX, y: e.clientY };
           const wp = screenToWorld(e.clientX, e.clientY);
           textDragOffset = { x: wp.x - note.x, y: wp.y - note.y };
@@ -5112,9 +5185,11 @@
           if (!hasMovedText && Math.hypot(e.clientX - textDragStartScreen.x, e.clientY - textDragStartScreen.y) < 4) return;
           hasMovedText = true;
           const wp = screenToWorld(e.clientX, e.clientY);
-          note.x = wp.x - textDragOffset.x; note.y = wp.y - textDragOffset.y; note.updatedAt = nowSynced();
-          el.style.left = note.x + 'px'; el.style.top = note.y + 'px';
+          const dx = (wp.x - textDragOffset.x) - note.x;
+          const dy = (wp.y - textDragOffset.y) - note.y;
+          moveSelectedGroupBy(dx, dy);
         };
+
         el.onpointerup = () => { if (draggingText && draggingText.id === note.id) { draggingText = null; if (hasMovedText) commitChange(); } };
         textsLayer.appendChild(el);
       });
@@ -5195,8 +5270,9 @@
         const isEdDesc = inlineEditing && inlineEditing.nodeId === node.id && inlineEditing.field === 'desc';
 
         const el = document.createElement('div');
-        el.className = 'dt-folder-node' + (node.id === selectedNodeId ? ' selected' : '');
+        el.className = 'dt-folder-node' + (selectedNodes.has(node.id) ? ' selected' : '');
         el.style.left = node.x + 'px'; el.style.top = node.y + 'px';
+
         const badges = (subCnt ? '<span class="dt-badge-item">📁 ' + subCnt + '</span>' : '') + (filesCnt ? '<span class="dt-badge-item">📎 ' + filesCnt + '</span>' : '');
         el.innerHTML = '<div class="dt-node-actions"><button type="button" class="dt-node-btn dt-o-btn">📂</button><button type="button" class="dt-node-btn dt-l-btn">↗</button><button type="button" class="dt-node-btn dt-e-btn">✎</button><button type="button" class="dt-node-btn delete dt-x-btn">✕</button></div>' +
           '<div class="dt-folder-body" style="--folder-color:' + (node.color || DT_COLORS[0]) + ';">' +
@@ -5242,7 +5318,13 @@
           if (drawMode || e.target.closest('button') || e.target.closest('.dt-folder-title') || e.target.closest('.dt-folder-caption') || e.target.closest('input') || e.target.closest('textarea')) return;
           e.stopPropagation();
           if (connectMode) { handleConnectClick(node.id); return; }
-          selectedTextId = null; selectedDrawingId = null; selectedNodeId = node.id; updateDrawingControls();
+          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+            if (selectedNodes.has(node.id)) selectedNodes.delete(node.id); else selectedNodes.add(node.id);
+          } else if (!selectedNodes.has(node.id)) {
+            clearAllSelections(); selectedNodes.add(node.id);
+          }
+          selectedNodeId = selectedNodes.size === 1 ? Array.from(selectedNodes)[0] : null;
+          updateDrawingControls();
           draggingNode = node; hasMovedNode = false; dragStartScreen = { x: e.clientX, y: e.clientY };
           const wp = screenToWorld(e.clientX, e.clientY);
           dragOffset = { x: wp.x - node.x, y: wp.y - node.y };
@@ -5254,10 +5336,11 @@
           if (!hasMovedNode && Math.hypot(e.clientX - dragStartScreen.x, e.clientY - dragStartScreen.y) < 4) return;
           hasMovedNode = true;
           const wp = screenToWorld(e.clientX, e.clientY);
-          node.x = wp.x - dragOffset.x; node.y = wp.y - dragOffset.y; node.updatedAt = nowSynced();
-          el.style.left = node.x + 'px'; el.style.top = node.y + 'px';
-          renderEdges();
+          const dx = (wp.x - dragOffset.x) - node.x;
+          const dy = (wp.y - dragOffset.y) - node.y;
+          moveSelectedGroupBy(dx, dy);
         };
+
         el.onpointerup = () => { if (draggingNode && draggingNode.id === node.id) { draggingNode = null; if (hasMovedNode) commitChange(); } };
         el.ondblclick = (e) => {
           if (drawMode || e.target.closest('.dt-folder-title') || e.target.closest('.dt-folder-caption') || e.target.closest('input') || e.target.closest('textarea')) return;
@@ -5356,8 +5439,36 @@
     document.getElementById('dtBtnBack').onclick = () => { const cur = state.dtNodes.find(n => n.id === state.dtCurrentFolderId); enterFolder(cur ? (cur.parentId || null) : null); };
     document.getElementById('dtBtnAddFolder').onclick = () => { const c = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2); openDtModal(null, c.x + (Math.random() - 0.5) * 50, c.y + (Math.random() - 0.5) * 50); };
     document.getElementById('dtBtnAddText').onclick = () => { const c = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2); createTextNoteAt(c.x + (Math.random() - 0.5) * 40, c.y + (Math.random() - 0.5) * 40); };
+    const selectBoxEl = document.getElementById('dtSelectBox');
+    function toggleSelectMode(force = null) {
+      selectMode = force !== null ? force : !selectMode;
+      if (selectMode) {
+        if (drawMode) toggleDrawMode(false);
+        if (connectMode) toggleConnectMode(false);
+      }
+      isMarqueeSelecting = false;
+      if (selectBoxEl) selectBoxEl.style.display = 'none';
+      document.getElementById('dtBtnSelect').classList.toggle('dt-btn-active', selectMode);
+      hintText.textContent = selectMode ? 'Обведите рамкой нужные папки, текст или линии' : 'Двойной клик: по папке — войти, по тексту — изменить';
+    }
+    document.getElementById('dtBtnSelect').onclick = () => toggleSelectMode();
+    document.getElementById('dtBtnClearGroup').onclick = () => {
+      clearAllSelections(); updateDrawingControls(); renderNodes(); renderTexts(); renderDrawings();
+    };
+    document.getElementById('dtBtnDeleteGroup').onclick = async () => {
+      const total = selectedNodes.size + selectedTexts.size + selectedDrawings.size;
+      if (!total || !await uiConfirm('Удалить выбранные объекты (' + total + ' шт.)?', 'Групповое удаление', 'Удалить', 'Отмена', true)) return;
+      Array.from(selectedNodes).forEach(id => { if (state.dtNodes.some(n => n.id === id)) deleteNodeRecursive(id); });
+      const now = nowSynced();
+      selectedTexts.forEach(id => markDeletedId(id, now));
+      state.dtTexts = state.dtTexts.filter(t => !selectedTexts.has(t.id));
+      selectedDrawings.forEach(id => markDeletedId(id, now));
+      state.dtDrawings = state.dtDrawings.filter(d => !selectedDrawings.has(d.id));
+      clearAllSelections(); renderDtAll(); renderTabs(); commitChange(true);
+    };
     document.getElementById('dtBtnDraw').onclick = () => toggleDrawMode();
     document.getElementById('dtBtnConnect').onclick = () => toggleConnectMode();
+
     document.getElementById('dtBtnTheme').onclick = () => {
       dtLocalTheme = dtLocalTheme === 'light' ? 'dark' : 'light';
       try { localStorage.setItem('hub_dt_local_theme', dtLocalTheme); } catch (e) {}
@@ -5394,13 +5505,35 @@
         return;
       }
       if (e.target.closest('.dt-folder-node') || e.target.closest('.dt-text-note') || e.target.closest('.dt-drawing-group') || e.target.closest('.dt-edge-path')) return;
+      if (selectMode || e.shiftKey) {
+        const rect = viewport.getBoundingClientRect();
+        isMarqueeSelecting = true;
+        marqueeStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        if (!e.shiftKey) clearAllSelections();
+        updateDrawingControls(); renderNodes(); renderTexts(); renderDrawings();
+        selectBoxEl.style.left = marqueeStart.x + 'px'; selectBoxEl.style.top = marqueeStart.y + 'px';
+        selectBoxEl.style.width = '0px'; selectBoxEl.style.height = '0px'; selectBoxEl.style.display = 'block';
+        return;
+      }
       const cam = getCurrentCamera(); isPanning = true; panStart = { x: e.clientX - cam.x, y: e.clientY - cam.y }; viewport.classList.add('grabbing');
-      if (selectedNodeId || selectedTextId || selectedDrawingId) { selectedNodeId = null; selectedTextId = null; selectedDrawingId = null; updateDrawingControls(); renderNodes(); renderTexts(); renderDrawings(); }
+      if (selectedNodes.size || selectedTexts.size || selectedDrawings.size || selectedNodeId || selectedTextId || selectedDrawingId) {
+        clearAllSelections(); updateDrawingControls(); renderNodes(); renderTexts(); renderDrawings();
+      }
     };
+
     viewport.onpointermove = (e) => {
       if (drawMode && isDrawingStroke) {
         const pt = screenToWorld(e.clientX, e.clientY); const last = currentStrokePoints[currentStrokePoints.length - 1];
         if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 2) { currentStrokePoints.push(pt); tempDrawing.setAttribute('d', pointsToSvgPath(currentStrokePoints)); }
+        return;
+      }
+      if (isMarqueeSelecting) {
+        const rect = viewport.getBoundingClientRect();
+        const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+        selectBoxEl.style.left = Math.min(marqueeStart.x, cx) + 'px';
+        selectBoxEl.style.top = Math.min(marqueeStart.y, cy) + 'px';
+        selectBoxEl.style.width = Math.abs(cx - marqueeStart.x) + 'px';
+        selectBoxEl.style.height = Math.abs(cy - marqueeStart.y) + 'px';
         return;
       }
       if (isPanning) { const cam = getCurrentCamera(); cam.x = e.clientX - panStart.x; cam.y = e.clientY - panStart.y; updateCameraTransform(); }
@@ -5409,32 +5542,70 @@
         if (src) { const mw = screenToWorld(e.clientX, e.clientY); tempEdge.style.display = 'block'; tempEdge.setAttribute('d', 'M ' + src.x + ' ' + src.y + ' L ' + mw.x + ' ' + mw.y); }
       }
     };
-    viewport.onpointerup = () => {
+    viewport.onpointerup = (e) => {
+      if (isMarqueeSelecting) {
+        isMarqueeSelecting = false; selectBoxEl.style.display = 'none';
+        const rect = viewport.getBoundingClientRect();
+        const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+        const p1 = screenToWorld(rect.left + Math.min(marqueeStart.x, cx), rect.top + Math.min(marqueeStart.y, cy));
+        const p2 = screenToWorld(rect.left + Math.max(marqueeStart.x, cx), rect.top + Math.max(marqueeStart.y, cy));
+        const inBox = (x, y) => x >= p1.x && x <= p2.x && y >= p1.y && y <= p2.y;
+        state.dtNodes.filter(n => (n.parentId || null) === state.dtCurrentFolderId && inBox(n.x, n.y)).forEach(n => selectedNodes.add(n.id));
+        state.dtTexts.filter(t => (t.parentId || null) === state.dtCurrentFolderId && inBox(t.x, t.y)).forEach(t => selectedTexts.add(t.id));
+        state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId && (d.points || []).some(pt => inBox(pt.x + (d.x || 0), pt.y + (d.y || 0)))).forEach(d => selectedDrawings.add(d.id));
+        selectedNodeId = selectedNodes.size === 1 && !selectedTexts.size && !selectedDrawings.size ? Array.from(selectedNodes)[0] : null;
+        selectedTextId = selectedTexts.size === 1 && !selectedNodes.size && !selectedDrawings.size ? Array.from(selectedTexts)[0] : null;
+        selectedDrawingId = selectedDrawings.size === 1 && !selectedNodes.size && !selectedTexts.size ? Array.from(selectedDrawings)[0] : null;
+        if (selectMode) toggleSelectMode(false);
+        updateDrawingControls(); renderNodes(); renderTexts(); renderDrawings();
+        return;
+      }
       if (drawMode && isDrawingStroke) {
         isDrawingStroke = false; tempDrawing.style.display = 'none';
         if (currentStrokePoints.length > 0) {
           const nd = { id: 'dtdraw_' + nowSynced(), parentId: state.dtCurrentFolderId, x: 0, y: 0, points: [...currentStrokePoints], color: activeMarkerColor, updatedAt: nowSynced() };
-          state.dtDrawings.push(nd); selectedDrawingId = nd.id; updateDrawingControls(); renderDrawings(); commitChange();
+          state.dtDrawings.push(nd); clearAllSelections(); selectedDrawings.add(nd.id); selectedDrawingId = nd.id; updateDrawingControls(); renderDrawings(); commitChange();
         }
         currentStrokePoints = []; return;
       }
       if (isPanning) { isPanning = false; viewport.classList.remove('grabbing'); saveLocalState(); }
     };
+
     viewport.ondblclick = (e) => {
       if (drawMode || e.target.closest('.dt-folder-node') || e.target.closest('.dt-text-note') || e.target.closest('.dt-drawing-group')) return;
       const wp = screenToWorld(e.clientX, e.clientY); openDtModal(null, wp.x, wp.y);
     };
     const applyDtZoom = (f, cx, cy) => {
       const rect = viewport.getBoundingClientRect(); const cam = getCurrentCamera(); const pz = cam.zoom;
-      const nz = Math.min(2.5, Math.max(0.25, pz * f)); if (nz === pz) return;
+      const nz = Math.min(3.5, Math.max(0.05, pz * f)); if (nz === pz) return;
       const lx = cx - rect.left, ly = cy - rect.top;
       cam.x = lx - (lx - cam.x) * (nz / pz); cam.y = ly - (ly - cam.y) * (nz / pz); cam.zoom = nz;
       updateCameraTransform(); saveLocalState();
     };
-    viewport.addEventListener('wheel', (e) => { e.preventDefault(); applyDtZoom(e.deltaY < 0 ? 1.1 : 0.9, e.clientX, e.clientY); }, { passive: false });
-    document.getElementById('dtZoomIn').onclick = () => { const r = viewport.getBoundingClientRect(); applyDtZoom(1.2, r.left + r.width / 2, r.top + r.height / 2); };
-    document.getElementById('dtZoomOut').onclick = () => { const r = viewport.getBoundingClientRect(); applyDtZoom(0.8, r.left + r.width / 2, r.top + r.height / 2); };
+    viewport.addEventListener('wheel', (e) => { e.preventDefault(); applyDtZoom(e.deltaY < 0 ? 1.15 : 0.85, e.clientX, e.clientY); }, { passive: false });
+    document.getElementById('dtZoomIn').onclick = () => { const r = viewport.getBoundingClientRect(); applyDtZoom(1.25, r.left + r.width / 2, r.top + r.height / 2); };
+    document.getElementById('dtZoomOut').onclick = () => { const r = viewport.getBoundingClientRect(); applyDtZoom(0.75, r.left + r.width / 2, r.top + r.height / 2); };
+    document.getElementById('dtZoomFit').onclick = () => {
+      const nodes = state.dtNodes.filter(n => (n.parentId || null) === state.dtCurrentFolderId);
+      const texts = state.dtTexts.filter(t => (t.parentId || null) === state.dtCurrentFolderId);
+      const draws = state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId);
+      const xs = [], ys = [];
+      nodes.forEach(n => { xs.push(n.x - 100, n.x + 100); ys.push(n.y - 70, n.y + 90); });
+      texts.forEach(t => { xs.push(t.x - 120, t.x + 120); ys.push(t.y - 40, t.y + 40); });
+      draws.forEach(d => (d.points || []).forEach(p => { xs.push(p.x + (d.x || 0)); ys.push(p.y + (d.y || 0)); }));
+      const cam = getCurrentCamera();
+      const vw = viewport.clientWidth || 600, vh = viewport.clientHeight || 500;
+      if (!xs.length) { cam.x = vw / 2; cam.y = vh / 2; cam.zoom = 1; updateCameraTransform(); saveLocalState(); return; }
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const bw = Math.max(200, maxX - minX + 120), bh = Math.max(200, maxY - minY + 140);
+      const nz = Math.min(1.2, Math.max(0.05, Math.min(vw / bw, vh / bh)));
+      cam.zoom = nz;
+      cam.x = vw / 2 - ((minX + maxX) / 2) * nz;
+      cam.y = vh / 2 - ((minY + maxY) / 2) * nz;
+      updateCameraTransform(); saveLocalState();
+    };
     document.getElementById('dtZoomReset').onclick = () => { const cam = getCurrentCamera(); cam.x = (viewport.clientWidth || 600) / 2; cam.y = (viewport.clientHeight || 500) / 2; cam.zoom = 1; updateCameraTransform(); saveLocalState(); };
+
 
     document.getElementById('dtBtnExport').onclick = () => {
       const pack = { nodes: state.dtNodes, edges: state.dtEdges, texts: state.dtTexts, drawings: state.dtDrawings };
