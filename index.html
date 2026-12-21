@@ -4847,8 +4847,10 @@
         '<div class="dt-drawing-controls" id="dtDrawingControls">',
           '<span style="font-size:12px; color:var(--dt-muted);">Цвет:</span>',
           '<div id="dtDrawingSwatches" style="display:flex; gap:5px;"></div>',
+          '<button type="button" class="dt-btn" id="dtBtnUndoDrawing" style="padding:3px 8px;" title="Удалить последнюю линию">↩ Отменить</button>',
           '<button type="button" class="dt-btn" id="dtBtnDeleteDrawing" style="padding:3px 8px; color:var(--dt-danger);">✕ Удалить</button>',
         '</div>',
+
         '<div class="dt-viewport" id="dtViewport">',
           '<div class="dt-world" id="dtWorld">',
             '<svg class="dt-svg-layer"><defs>',
@@ -5010,9 +5012,9 @@
         g.append(hit, vis);
 
         g.onpointerdown = (e) => {
-          if (drawMode) return;
           e.stopPropagation();
           selectedNodeId = null; selectedTextId = null; selectedDrawingId = dr.id;
+
           updateDrawingControls();
           draggingDrawing = dr; hasMovedDrawing = false;
           drawingDragStartScreen = { x: e.clientX, y: e.clientY };
@@ -5335,12 +5337,22 @@
       dSw.appendChild(sw);
     });
 
+    document.getElementById('dtBtnUndoDrawing').onclick = () => {
+      const levelDraws = state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId);
+      if (!levelDraws.length) return;
+      const lastDr = levelDraws[levelDraws.length - 1];
+      markDeletedId(lastDr.id);
+      state.dtDrawings = state.dtDrawings.filter(d => d.id !== lastDr.id);
+      if (selectedDrawingId === lastDr.id) selectedDrawingId = null;
+      updateDrawingControls(); renderDrawings(); commitChange(true);
+    };
     document.getElementById('dtBtnDeleteDrawing').onclick = () => {
       if (!selectedDrawingId) return;
       markDeletedId(selectedDrawingId);
       state.dtDrawings = state.dtDrawings.filter(d => d.id !== selectedDrawingId);
       selectedDrawingId = null; updateDrawingControls(); renderDrawings(); commitChange(true);
     };
+
     document.getElementById('dtBtnBack').onclick = () => { const cur = state.dtNodes.find(n => n.id === state.dtCurrentFolderId); enterFolder(cur ? (cur.parentId || null) : null); };
     document.getElementById('dtBtnAddFolder').onclick = () => { const c = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2); openDtModal(null, c.x + (Math.random() - 0.5) * 50, c.y + (Math.random() - 0.5) * 50); };
     document.getElementById('dtBtnAddText').onclick = () => { const c = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2); createTextNoteAt(c.x + (Math.random() - 0.5) * 40, c.y + (Math.random() - 0.5) * 40); };
@@ -5375,7 +5387,9 @@
 
     viewport.onpointerdown = (e) => {
       if (drawMode) {
+        if (e.target.closest('.dt-drawing-group')) return;
         const pt = screenToWorld(e.clientX, e.clientY); isDrawingStroke = true; currentStrokePoints = [pt];
+
         tempDrawing.style.display = 'block'; tempDrawing.setAttribute('stroke', activeMarkerColor); tempDrawing.setAttribute('d', pointsToSvgPath(currentStrokePoints));
         return;
       }
