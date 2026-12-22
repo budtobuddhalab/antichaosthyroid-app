@@ -677,7 +677,9 @@
   .dt-folder-node {
     position: absolute; width: 200px; transform: translate(-50%, -50%);
     display: flex; flex-direction: column; align-items: center; cursor: move; z-index: 10;
+    touch-action: none;
   }
+
   .dt-folder-node.selected .dt-folder-body { box-shadow: 0 0 0 3px var(--dt-accent), 0 12px 28px rgba(0,0,0,0.35); }
   .dt-folder-body {
     position: relative; width: 150px; height: 98px; border-radius: 10px;
@@ -5616,7 +5618,6 @@
           setTimeout(() => { inp.focus(); inp.select(); }, 0);
         } else {
           const tEl = el.querySelector('.dt-folder-title'); tEl.textContent = node.title;
-          tEl.onpointerdown = (e) => { if (!connectMode && !drawMode) e.stopPropagation(); };
           tEl.ondblclick = (e) => { e.stopPropagation(); if (!connectMode && !drawMode) { inlineEditing = { nodeId: node.id, field: 'title' }; selectedNodeId = node.id; renderNodes(); } };
         }
         if (isEdDesc) {
@@ -5627,17 +5628,18 @@
           setTimeout(() => { ta.focus(); ta.select(); }, 0);
         } else {
           const cEl = el.querySelector('.dt-folder-caption'); cEl.textContent = node.desc || '+ добавить подпись';
-          cEl.onpointerdown = (e) => { if (!connectMode && !drawMode) e.stopPropagation(); };
           cEl.ondblclick = (e) => { e.stopPropagation(); if (!connectMode && !drawMode) { inlineEditing = { nodeId: node.id, field: 'desc' }; selectedNodeId = node.id; renderNodes(); } };
         }
+
 
         el.querySelector('.dt-o-btn').onclick = (e) => { e.stopPropagation(); enterFolder(node.id); };
         el.querySelector('.dt-l-btn').onclick = (e) => { e.stopPropagation(); toggleConnectMode(true); connectSourceId = node.id; selectedNodeId = node.id; renderNodes(); hintText.textContent = 'Нажмите на целевую папку'; };
         el.querySelector('.dt-e-btn').onclick = (e) => { e.stopPropagation(); openDtModal(node); };
         el.querySelector('.dt-x-btn').onclick = async (e) => { e.stopPropagation(); if (await uiConfirm('Удалить папку «' + node.title + '» и всё внутри неё?', 'Удаление папки', 'Удалить', 'Отмена', true)) deleteNodeRecursive(node.id); };
 
+        el.ondragstart = (e) => { if (!e.target.closest('input') && !e.target.closest('textarea')) e.preventDefault(); };
         el.onpointerdown = (e) => {
-          if (drawMode || e.target.closest('button') || e.target.closest('.dt-folder-title') || e.target.closest('.dt-folder-caption') || e.target.closest('input') || e.target.closest('textarea')) return;
+          if (drawMode || e.target.closest('button') || e.target.closest('input') || e.target.closest('textarea')) return;
           e.stopPropagation();
           if (connectMode) { handleConnectClick(node.id); return; }
           if (e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -5650,21 +5652,37 @@
           draggingNode = node; hasMovedNode = false; dragStartScreen = { x: e.clientX, y: e.clientY };
           const wp = screenToWorld(e.clientX, e.clientY);
           dragOffset = { x: wp.x - node.x, y: wp.y - node.y };
-          el.setPointerCapture(e.pointerId);
-          if (!inlineEditing) { renderSheets(); renderTexts(); renderDrawings(); renderNodes(); }
+          try { el.setPointerCapture(e.pointerId); } catch (err) {}
+          if (!inlineEditing) {
+            sheetsLayer.querySelectorAll('.dt-sheet-card.selected').forEach(x => x.classList.remove('selected'));
+            textsLayer.querySelectorAll('.dt-text-note.selected').forEach(x => x.classList.remove('selected'));
+            drawingsGroup.querySelectorAll('.dt-drawing-group.selected').forEach(x => x.classList.remove('selected'));
+            nodesLayer.querySelectorAll('.dt-folder-node').forEach(x => x.classList.toggle('selected', selectedNodes.has(x.dataset.nodeId)));
+          }
+
+          const onWinMove = (ev) => {
+            if (!draggingNode || draggingNode.id !== node.id) return;
+            if (!hasMovedNode && Math.hypot(ev.clientX - dragStartScreen.x, ev.clientY - dragStartScreen.y) < 4) return;
+            hasMovedNode = true;
+            const wpt = screenToWorld(ev.clientX, ev.clientY);
+            const dx = (wpt.x - dragOffset.x) - node.x;
+            const dy = (wpt.y - dragOffset.y) - node.y;
+            moveSelectedGroupBy(dx, dy);
+          };
+          const onWinUp = () => {
+            window.removeEventListener('pointermove', onWinMove);
+            window.removeEventListener('pointerup', onWinUp);
+            window.removeEventListener('pointercancel', onWinUp);
+            if (draggingNode && draggingNode.id === node.id) {
+              draggingNode = null;
+              if (hasMovedNode) commitChange();
+            }
+          };
+          window.addEventListener('pointermove', onWinMove);
+          window.addEventListener('pointerup', onWinUp);
+          window.addEventListener('pointercancel', onWinUp);
         };
 
-        el.onpointermove = (e) => {
-          if (!draggingNode || draggingNode.id !== node.id) return;
-          if (!hasMovedNode && Math.hypot(e.clientX - dragStartScreen.x, e.clientY - dragStartScreen.y) < 4) return;
-          hasMovedNode = true;
-          const wp = screenToWorld(e.clientX, e.clientY);
-          const dx = (wp.x - dragOffset.x) - node.x;
-          const dy = (wp.y - dragOffset.y) - node.y;
-          moveSelectedGroupBy(dx, dy);
-        };
-
-        el.onpointerup = () => { if (draggingNode && draggingNode.id === node.id) { draggingNode = null; if (hasMovedNode) commitChange(); } };
         el.ondblclick = (e) => {
           if (drawMode || e.target.closest('.dt-folder-title') || e.target.closest('.dt-folder-caption') || e.target.closest('input') || e.target.closest('textarea')) return;
           e.stopPropagation(); enterFolder(node.id);
