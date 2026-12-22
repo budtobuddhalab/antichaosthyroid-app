@@ -5109,24 +5109,41 @@
       const now = nowSynced();
       selectedNodes.forEach(id => {
         const n = state.dtNodes.find(x => x.id === id);
-        if (n) { n.x += dx; n.y += dy; n.updatedAt = now; }
+        if (n) {
+          n.x += dx; n.y += dy; n.updatedAt = now;
+          const el = nodesLayer.querySelector('[data-node-id="' + id + '"]');
+          if (el) { el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; }
+        }
       });
       selectedSheets.forEach(id => {
         const s = state.dtSheets.find(x => x.id === id);
-        if (s) { s.x += dx; s.y += dy; s.updatedAt = now; }
+        if (s) {
+          s.x += dx; s.y += dy; s.updatedAt = now;
+          const el = sheetsLayer.querySelector('[data-sheet-id="' + id + '"]');
+          if (el) { el.style.left = s.x + 'px'; el.style.top = s.y + 'px'; }
+        }
       });
       selectedTexts.forEach(id => {
         const t = state.dtTexts.find(x => x.id === id);
-        if (t) { t.x += dx; t.y += dy; t.updatedAt = now; }
+        if (t) {
+          t.x += dx; t.y += dy; t.updatedAt = now;
+          const el = textsLayer.querySelector('[data-text-id="' + id + '"]');
+          if (el) { el.style.left = t.x + 'px'; el.style.top = t.y + 'px'; }
+        }
       });
       selectedDrawings.forEach(id => {
         const d = state.dtDrawings.find(x => x.id === id);
-        if (d) { d.x = (d.x || 0) + dx; d.y = (d.y || 0) + dy; d.updatedAt = now; }
+        if (d) {
+          d.x = (d.x || 0) + dx; d.y = (d.y || 0) + dy; d.updatedAt = now;
+          const g = drawingsGroup.querySelector('[data-drawing-id="' + id + '"]');
+          if (g) g.setAttribute('transform', 'translate(' + d.x + ', ' + d.y + ')');
+        }
       });
-      renderNodes(); renderSheets(); renderTexts(); renderDrawings(); renderEdges();
+      renderEdges();
     }
 
     function updateDrawingControls() {
+
       const totalSel = selectedNodes.size + selectedSheets.size + selectedTexts.size + selectedDrawings.size;
       document.getElementById('dtDrawingControls').classList.toggle('open', (Boolean(selectedDrawingId) && totalSel <= 1) || drawMode);
       document.getElementById('dtBtnDeleteDrawing').style.display = selectedDrawingId ? 'inline-flex' : 'none';
@@ -5150,7 +5167,9 @@
       list.forEach(dr => {
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         g.setAttribute('class', 'dt-drawing-group' + (selectedDrawings.has(dr.id) ? ' selected' : ''));
+        g.setAttribute('data-drawing-id', dr.id);
         g.setAttribute('transform', 'translate(' + (dr.x || 0) + ', ' + (dr.y || 0) + ')');
+
 
         const dStr = pointsToSvgPath(dr.points);
         const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -5258,13 +5277,26 @@
         titleInp.value = sheet.title || '';
         bodyTa.value = sheet.text || '';
 
-        const stopOnly = (e) => e.stopPropagation();
+        const selectThisSheet = () => {
+          if (!selectedSheets.has(sheet.id) || selectedSheets.size > 1) {
+            clearAllSelections();
+            selectedSheets.add(sheet.id);
+            selectedSheetId = sheet.id;
+            updateDrawingControls();
+            nodesLayer.querySelectorAll('.dt-folder-node.selected').forEach(x => x.classList.remove('selected'));
+            textsLayer.querySelectorAll('.dt-text-note.selected').forEach(x => x.classList.remove('selected'));
+            drawingsGroup.querySelectorAll('.dt-drawing-group.selected').forEach(x => x.classList.remove('selected'));
+            sheetsLayer.querySelectorAll('.dt-sheet-card').forEach(x => x.classList.toggle('selected', x === card));
+          }
+        };
+        const stopOnly = (e) => { e.stopPropagation(); selectThisSheet(); };
         [titleInp, bodyTa].forEach(inp => {
           inp.onpointerdown = stopOnly;
           inp.onmousedown = stopOnly;
           inp.ontouchstart = stopOnly;
           inp.ondblclick = stopOnly;
         });
+
 
         titleInp.oninput = () => {
           sheet.title = titleInp.value;
@@ -5372,8 +5404,19 @@
           }
         };
 
-        card.onpointerdown = (e) => { e.stopPropagation(); };
+        card.onpointerdown = (e) => {
+          e.stopPropagation();
+          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+            if (selectedSheets.has(sheet.id)) selectedSheets.delete(sheet.id); else selectedSheets.add(sheet.id);
+            selectedSheetId = selectedSheets.size === 1 ? Array.from(selectedSheets)[0] : null;
+            card.classList.toggle('selected', selectedSheets.has(sheet.id));
+            updateDrawingControls();
+          } else {
+            selectThisSheet();
+          }
+        };
         card.ondblclick = (e) => { e.stopPropagation(); };
+
         sheetsLayer.appendChild(card);
       });
     }
@@ -5396,7 +5439,9 @@
         const isEd = editingTextNoteId === note.id;
         const el = document.createElement('div');
         el.className = 'dt-text-note' + (selectedTexts.has(note.id) ? ' selected' : '');
+        el.dataset.textId = note.id;
         el.style.left = note.x + 'px'; el.style.top = note.y + 'px';
+
 
         el.style.setProperty('--note-color', note.color || DT_COLORS[0]);
         el.innerHTML = '<div class="dt-text-note-actions"><button type="button" class="dt-node-btn dt-c-btn">🎨</button><button type="button" class="dt-node-btn delete dt-d-btn">✕</button></div>' +
@@ -5545,7 +5590,9 @@
 
         const el = document.createElement('div');
         el.className = 'dt-folder-node' + (selectedNodes.has(node.id) ? ' selected' : '');
+        el.dataset.nodeId = node.id;
         el.style.left = node.x + 'px'; el.style.top = node.y + 'px';
+
 
         const badges = (subCnt ? '<span class="dt-badge-item">📁 ' + subCnt + '</span>' : '') + (filesCnt ? '<span class="dt-badge-item">📎 ' + filesCnt + '</span>' : '');
         el.innerHTML = '<div class="dt-node-actions"><button type="button" class="dt-node-btn dt-o-btn">📂</button><button type="button" class="dt-node-btn dt-l-btn">↗</button><button type="button" class="dt-node-btn dt-e-btn">✎</button><button type="button" class="dt-node-btn delete dt-x-btn">✕</button></div>' +
