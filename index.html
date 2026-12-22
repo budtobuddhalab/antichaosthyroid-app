@@ -709,22 +709,25 @@
 
   /* Стикер-карточки (листы с заметками) в DataTree */
   .dt-sheet-card {
-    position: absolute; transform: translate(-50%, -50%); width: 250px; min-height: 170px;
+    position: absolute; width: 250px; height: 185px; min-width: 170px; min-height: 120px;
     background: var(--sheet-bg, #fff7d6); color: #1e293b; border-radius: 12px;
-    border: 1.5px solid rgba(15, 23, 42, 0.14); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
-    display: flex; flex-direction: column; z-index: 9; resize: both; overflow: hidden;
+    border: 1.5px solid rgba(15, 23, 42, 0.16); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+    display: flex; flex-direction: column; z-index: 15; overflow: hidden;
   }
-  .dt-sheet-card.selected { box-shadow: 0 0 0 3px var(--dt-accent), 0 12px 28px rgba(0, 0, 0, 0.32); }
+  .dt-sheet-card:focus-within, .dt-sheet-card.selected {
+    z-index: 25;
+    box-shadow: 0 0 0 3px var(--dt-accent), 0 12px 28px rgba(0, 0, 0, 0.32);
+  }
   .dt-sheet-head {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
     padding: 6px 8px; background: rgba(15, 23, 42, 0.06); border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-    cursor: move; touch-action: none;
+    cursor: move; touch-action: none; flex-shrink: 0;
   }
   .dt-sheet-drag { font-size: 12px; font-weight: 800; color: #475569; user-select: none; padding: 0 2px; }
   .dt-sheet-title {
     flex: 1; min-width: 0; border: none; background: transparent; color: #0f172a;
     font-weight: 700; font-size: 13.5px; outline: none; font-family: inherit;
-    user-select: text; -webkit-user-select: text;
+    user-select: text; -webkit-user-select: text; cursor: text;
   }
   .dt-sheet-title::placeholder { color: rgba(15, 23, 42, 0.45); }
   .dt-sheet-tools { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
@@ -737,10 +740,16 @@
   .dt-sheet-mini-btn.del:hover { background: var(--dt-danger); color: #fff; border-color: var(--dt-danger); }
   .dt-sheet-body {
     flex: 1; width: 100%; border: none; background: transparent; color: #1e293b;
-    padding: 8px 10px; font-size: 13.5px; line-height: 1.42; resize: none; outline: none;
-    font-family: inherit; user-select: text; -webkit-user-select: text;
+    padding: 8px 10px 16px 10px; font-size: 13.5px; line-height: 1.42; resize: none; outline: none;
+    font-family: inherit; user-select: text; -webkit-user-select: text; cursor: text;
   }
   .dt-sheet-body::placeholder { color: rgba(15, 23, 42, 0.45); }
+  .dt-sheet-resize {
+    position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px;
+    display: flex; align-items: center; justify-content: center; font-size: 12px;
+    color: rgba(15, 23, 42, 0.45); cursor: nwse-resize; user-select: none; touch-action: none;
+  }
+  .dt-sheet-resize:hover { color: #0f172a; }
   .dt-folder-caption {
     margin-top: 8px; background: var(--dt-card); border: 1px solid var(--dt-border);
     padding: 5px 10px; border-radius: 8px; font-size: 12px; line-height: 1.35; color: var(--dt-text);
@@ -5195,8 +5204,10 @@
       const sheet = {
         id: 'dtsheet_' + now + '_' + Math.random().toString(36).slice(2, 5),
         parentId: state.dtCurrentFolderId,
-        x: wx,
-        y: wy,
+        x: Math.round(wx - 125),
+        y: Math.round(wy - 90),
+        w: 250,
+        h: 185,
         title: '',
         text: '',
         color,
@@ -5223,8 +5234,8 @@
         card.dataset.sheetId = sheet.id;
         card.style.left = sheet.x + 'px';
         card.style.top = sheet.y + 'px';
-        if (sheet.w) card.style.width = sheet.w + 'px';
-        if (sheet.h) card.style.height = sheet.h + 'px';
+        card.style.width = (sheet.w || 250) + 'px';
+        card.style.height = (sheet.h || 185) + 'px';
         card.style.setProperty('--sheet-bg', sheet.color || DT_COLORS[1]);
 
         card.innerHTML =
@@ -5236,19 +5247,24 @@
               '<button type="button" class="dt-sheet-mini-btn del dt-sh-del" title="Удалить лист в Архив">✕</button>' +
             '</div>' +
           '</div>' +
-          '<textarea class="dt-sheet-body" placeholder="Пишите заметки здесь..."></textarea>';
+          '<textarea class="dt-sheet-body" placeholder="Пишите заметки здесь..."></textarea>' +
+          '<div class="dt-sheet-resize" title="Потяните, чтобы изменить размер">↘</div>';
 
         const titleInp = card.querySelector('.dt-sheet-title');
         const bodyTa = card.querySelector('.dt-sheet-body');
         const headEl = card.querySelector('.dt-sheet-head');
+        const resizeEl = card.querySelector('.dt-sheet-resize');
 
         titleInp.value = sheet.title || '';
         bodyTa.value = sheet.text || '';
 
-        titleInp.onpointerdown = (e) => e.stopPropagation();
-        bodyTa.onpointerdown = (e) => e.stopPropagation();
-        titleInp.ondblclick = (e) => e.stopPropagation();
-        bodyTa.ondblclick = (e) => e.stopPropagation();
+        const stopOnly = (e) => e.stopPropagation();
+        [titleInp, bodyTa].forEach(inp => {
+          inp.onpointerdown = stopOnly;
+          inp.onmousedown = stopOnly;
+          inp.ontouchstart = stopOnly;
+          inp.ondblclick = stopOnly;
+        });
 
         titleInp.oninput = () => {
           sheet.title = titleInp.value;
@@ -5292,8 +5308,33 @@
           commitChange(true);
         };
 
-        card.onpointerdown = (e) => {
-          if (drawMode || e.target.closest('button') || e.target.closest('input') || e.target.closest('textarea')) return;
+        let resizing = false, resStart = { x: 0, y: 0 }, resOrig = { w: 250, h: 185 };
+        resizeEl.onpointerdown = (e) => {
+          e.preventDefault(); e.stopPropagation();
+          resizing = true;
+          resStart = { x: e.clientX, y: e.clientY };
+          resOrig = { w: sheet.w || 250, h: sheet.h || 185 };
+          resizeEl.setPointerCapture(e.pointerId);
+        };
+        resizeEl.onpointermove = (e) => {
+          if (!resizing) return;
+          e.stopPropagation();
+          const z = getCurrentCamera().zoom || 1;
+          sheet.w = Math.max(170, Math.round(resOrig.w + (e.clientX - resStart.x) / z));
+          sheet.h = Math.max(120, Math.round(resOrig.h + (e.clientY - resStart.y) / z));
+          card.style.width = sheet.w + 'px';
+          card.style.height = sheet.h + 'px';
+        };
+        resizeEl.onpointerup = (e) => {
+          if (!resizing) return;
+          e.stopPropagation();
+          resizing = false;
+          sheet.updatedAt = nowSynced();
+          commitChange();
+        };
+
+        headEl.onpointerdown = (e) => {
+          if (drawMode || e.target.closest('button') || e.target.closest('input')) return;
           e.stopPropagation();
           if (e.shiftKey || e.ctrlKey || e.metaKey) {
             if (selectedSheets.has(sheet.id)) selectedSheets.delete(sheet.id); else selectedSheets.add(sheet.id);
@@ -5303,22 +5344,18 @@
           }
           selectedSheetId = selectedSheets.size === 1 ? Array.from(selectedSheets)[0] : null;
           updateDrawingControls();
-
-          const rect = card.getBoundingClientRect();
-          const isResizeCorner = (rect.right - e.clientX) < 18 && (rect.bottom - e.clientY) < 18;
-          if (!isResizeCorner && (e.target.closest('.dt-sheet-head') || e.shiftKey)) {
-            draggingSheet = sheet;
-            hasMovedSheet = false;
-            sheetDragStartScreen = { x: e.clientX, y: e.clientY };
-            const wp = screenToWorld(e.clientX, e.clientY);
-            sheetDragOffset = { x: wp.x - sheet.x, y: wp.y - sheet.y };
-            card.setPointerCapture(e.pointerId);
-          }
-          renderNodes(); renderTexts(); renderDrawings(); renderSheets();
+          draggingSheet = sheet;
+          hasMovedSheet = false;
+          sheetDragStartScreen = { x: e.clientX, y: e.clientY };
+          const wp = screenToWorld(e.clientX, e.clientY);
+          sheetDragOffset = { x: wp.x - sheet.x, y: wp.y - sheet.y };
+          headEl.setPointerCapture(e.pointerId);
+          renderNodes(); renderTexts(); renderDrawings();
         };
 
-        card.onpointermove = (e) => {
+        headEl.onpointermove = (e) => {
           if (!draggingSheet || draggingSheet.id !== sheet.id) return;
+          e.stopPropagation();
           if (!hasMovedSheet && Math.hypot(e.clientX - sheetDragStartScreen.x, e.clientY - sheetDragStartScreen.y) < 4) return;
           hasMovedSheet = true;
           const wp = screenToWorld(e.clientX, e.clientY);
@@ -5327,22 +5364,16 @@
           moveSelectedGroupBy(dx, dy);
         };
 
-        card.onpointerup = () => {
+        headEl.onpointerup = (e) => {
           if (draggingSheet && draggingSheet.id === sheet.id) {
+            e.stopPropagation();
             draggingSheet = null;
             if (hasMovedSheet) commitChange();
           }
-          const curW = Math.round(card.offsetWidth);
-          const curH = Math.round(card.offsetHeight);
-          if (curW > 120 && curH > 100 && (curW !== (sheet.w || 250) || curH !== (sheet.h || 170))) {
-            sheet.w = curW;
-            sheet.h = curH;
-            sheet.updatedAt = nowSynced();
-            commitChange();
-          }
         };
 
-        card.ondblclick = (e) => e.stopPropagation();
+        card.onpointerdown = (e) => { e.stopPropagation(); };
+        card.ondblclick = (e) => { e.stopPropagation(); };
         sheetsLayer.appendChild(card);
       });
     }
@@ -5806,7 +5837,8 @@
         const p2 = screenToWorld(rect.left + Math.max(marqueeStart.x, cx), rect.top + Math.max(marqueeStart.y, cy));
         const inBox = (x, y) => x >= p1.x && x <= p2.x && y >= p1.y && y <= p2.y;
         state.dtNodes.filter(n => (n.parentId || null) === state.dtCurrentFolderId && inBox(n.x, n.y)).forEach(n => selectedNodes.add(n.id));
-        state.dtSheets.filter(s => (s.parentId || null) === state.dtCurrentFolderId && inBox(s.x, s.y)).forEach(s => selectedSheets.add(s.id));
+        state.dtSheets.filter(s => (s.parentId || null) === state.dtCurrentFolderId && inBox(s.x + (s.w || 250) / 2, s.y + (s.h || 185) / 2)).forEach(s => selectedSheets.add(s.id));
+
         state.dtTexts.filter(t => (t.parentId || null) === state.dtCurrentFolderId && inBox(t.x, t.y)).forEach(t => selectedTexts.add(t.id));
         state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId && (d.points || []).some(pt => inBox(pt.x + (d.x || 0), pt.y + (d.y || 0)))).forEach(d => selectedDrawings.add(d.id));
         selectedNodeId = selectedNodes.size === 1 && !selectedSheets.size && !selectedTexts.size && !selectedDrawings.size ? Array.from(selectedNodes)[0] : null;
@@ -5871,7 +5903,8 @@
       const draws = state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId);
       const xs = [], ys = [];
       nodes.forEach(n => { xs.push(n.x - 100, n.x + 100); ys.push(n.y - 70, n.y + 90); });
-      sheets.forEach(s => { const hw = (s.w || 250) / 2, hh = (s.h || 170) / 2; xs.push(s.x - hw, s.x + hw); ys.push(s.y - hh, s.y + hh); });
+      sheets.forEach(s => { xs.push(s.x, s.x + (s.w || 250)); ys.push(s.y, s.y + (s.h || 185)); });
+
       texts.forEach(t => { xs.push(t.x - 120, t.x + 120); ys.push(t.y - 40, t.y + 40); });
       draws.forEach(d => (d.points || []).forEach(p => { xs.push(p.x + (d.x || 0)); ys.push(p.y + (d.y || 0)); }));
       const cam = getCurrentCamera();
