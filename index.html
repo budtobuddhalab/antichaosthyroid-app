@@ -736,7 +736,48 @@
     color: rgba(15, 23, 42, 0.45); cursor: nwse-resize; user-select: none; touch-action: none;
   }
   .dt-sheet-resize:hover { color: #0f172a; }
+
+  /* Свободный крупный текст прямо по полю DataTree (размер 20–50) */
+  .dt-free-label {
+    position: absolute; min-width: 48px; max-width: 820px; padding: 4px 8px;
+    border: 1.5px solid transparent; border-radius: 8px; z-index: 16;
+    touch-action: none;
+  }
+  .dt-free-label:hover, .dt-free-label.selected, .dt-free-label:focus-within {
+    border-color: rgba(59, 130, 246, 0.65);
+    background: rgba(15, 23, 42, 0.28);
+    z-index: 26;
+  }
+  .dt-wrap.dt-light .dt-free-label:hover,
+  .dt-wrap.dt-light .dt-free-label.selected,
+  .dt-wrap.dt-light .dt-free-label:focus-within {
+    background: rgba(255, 255, 255, 0.78);
+  }
+  .dt-free-label-ctrl {
+    position: absolute; top: -24px; right: 0; display: none; align-items: center; gap: 4px;
+    background: var(--dt-panel); border: 1px solid var(--dt-border); border-radius: 7px;
+    padding: 2px 6px; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  }
+  .dt-free-label:hover .dt-free-label-ctrl,
+  .dt-free-label.selected .dt-free-label-ctrl,
+  .dt-free-label:focus-within .dt-free-label-ctrl { display: inline-flex; }
+  .dt-free-label-drag {
+    cursor: move; font-size: 12px; font-weight: 800; color: var(--dt-muted);
+    padding: 0 3px; user-select: none; touch-action: none;
+  }
+  .dt-free-label-del {
+    border: none; background: transparent; color: var(--dt-danger); font-size: 14px;
+    font-weight: 700; cursor: pointer; padding: 0 3px; line-height: 1;
+  }
+  .dt-free-label-text {
+    outline: none; font-weight: 700; line-height: 1.25; white-space: pre-wrap;
+    word-break: break-word; min-height: 1.2em; cursor: text;
+    user-select: text; -webkit-user-select: text;
+  }
+  .dt-free-label-text:empty:before { content: "Введите текст..."; opacity: 0.45; pointer-events: none; }
+
   .dt-folder-caption {
+
     margin-top: 8px; background: var(--dt-card); border: 1px solid var(--dt-border);
     padding: 5px 10px; border-radius: 8px; font-size: 12px; line-height: 1.35; color: var(--dt-text);
     max-width: 215px; min-width: 90px; text-align: center; word-break: break-word;
@@ -1067,9 +1108,11 @@
       datatree: new Set([
         ...(state.dtNodes || []).map(n => n && n.id),
         ...(state.dtSheets || []).map(s => s && s.id),
+        ...(state.dtLabels || []).map(l => l && l.id),
         ...(state.dtTexts || []).map(t => t && t.id),
         ...(state.dtDrawings || []).map(d => d && d.id)
       ]),
+
 
 
       editor: new Set(Number(state.editorUpdatedAt || 0) > 0 ? ['ed_' + state.editorUpdatedAt] : []),
@@ -1258,8 +1301,10 @@
     dtRootCamera: null,
     dtNodes: [],
     dtSheets: [],
+    dtLabels: [],
     dtEdges: [],
     dtTexts: [],
+
     dtDrawings: [],
 
 
@@ -1567,7 +1612,9 @@
     if (!Array.isArray(st.filesFolders)) st.filesFolders = [];
     if (!Array.isArray(st.dtNodes)) st.dtNodes = [];
     if (!Array.isArray(st.dtSheets)) st.dtSheets = [];
+    if (!Array.isArray(st.dtLabels)) st.dtLabels = [];
     if (!Array.isArray(st.dtEdges)) st.dtEdges = [];
+
     if (!Array.isArray(st.dtTexts)) st.dtTexts = [];
     if (st.dtTexts.length > 0) {
       const legacySheetColors = ['#fcd5b8', '#fff5cc', '#dcf4fc', '#e2e6fc', '#bff5d5', '#fae5c8', '#b8f2eb', '#bfd4fc'];
@@ -1728,7 +1775,9 @@
       dtRootCamera: localSt.dtRootCamera || remoteSt.dtRootCamera || null,
       dtNodes: mergeNodes(remoteSt.dtNodes, localSt.dtNodes),
       dtSheets: mergeNodes(remoteSt.dtSheets, localSt.dtSheets),
+      dtLabels: mergeNodes(remoteSt.dtLabels, localSt.dtLabels),
       dtEdges: mergeNodes(remoteSt.dtEdges, localSt.dtEdges),
+
       dtTexts: mergeNodes(remoteSt.dtTexts, localSt.dtTexts),
       dtDrawings: mergeNodes(remoteSt.dtDrawings, localSt.dtDrawings),
 
@@ -1783,7 +1832,8 @@
       messages: [], deletedIds: [], deletedLog: {}, customTabs: [],
       mapNodes: [], mapDrawing: '', mapDrawingUpdatedAt: 0, mapSheets: [],
       filesNodes: [], filesFolders: [],
-      dtCurrentFolderId: null, dtRootCamera: null, dtNodes: [], dtSheets: [], dtEdges: [], dtTexts: [], dtDrawings: [],
+      dtCurrentFolderId: null, dtRootCamera: null, dtNodes: [], dtSheets: [], dtLabels: [], dtEdges: [], dtTexts: [], dtDrawings: [],
+
 
       archiveItems: [],
 
@@ -2265,6 +2315,11 @@
         (state.dtSheets || []).forEach(s => {
           if (s && s.id && !oldDtSheetIds.has(s.id)) { newTotal++; addUnreadItem('datatree', s.id); }
         });
+        const oldDtLabelIds = new Set((beforeObj.dtLabels || []).map(l => l && l.id));
+        (state.dtLabels || []).forEach(l => {
+          if (l && l.id && !oldDtLabelIds.has(l.id)) { newTotal++; addUnreadItem('datatree', l.id); }
+        });
+
 
         const oldDtTextIds = new Set((beforeObj.dtTexts || []).map(t => t && t.id));
         (state.dtTexts || []).forEach(t => {
@@ -2543,6 +2598,11 @@
       const combined = ((s.title || '') + (s.text ? '\n' + s.text : '')).trim();
       if (combined.toLowerCase().includes(q)) results.push({ tabId: 'datatree', sectionName: 'DataTree (лист заметки)', dateText: formatMsgDate(s.updatedAt), text: combined });
     });
+    (state.dtLabels || []).forEach(l => {
+      const txt = (l.text || '').trim();
+      if (txt.toLowerCase().includes(q)) results.push({ tabId: 'datatree', sectionName: 'DataTree (текст на поле)', dateText: formatMsgDate(l.updatedAt), text: txt });
+    });
+
 
     (state.dtTexts || []).forEach(t => {
       const txt = (t.text || '').trim();
@@ -4925,11 +4985,13 @@
     let draggingSheet = null, sheetDragOffset = { x: 0, y: 0 }, sheetDragStartScreen = { x: 0, y: 0 }, hasMovedSheet = false;
     let draggingText = null, textDragOffset = { x: 0, y: 0 }, textDragStartScreen = { x: 0, y: 0 }, hasMovedText = false;
     let draggingDrawing = null, drawingDragOffset = { x: 0, y: 0 }, drawingDragStartScreen = { x: 0, y: 0 }, hasMovedDrawing = false;
+    let labelMode = false, activeLabelFontSize = 28, activeLabelColor = '';
     let drawMode = false, isDrawingStroke = false, currentStrokePoints = [], activeMarkerColor = DT_MARKER_COLORS[0];
     let connectMode = false, connectSourceId = null;
     let selectMode = false, isMarqueeSelecting = false, marqueeStart = { x: 0, y: 0 };
-    let selectedNodes = new Set(), selectedSheets = new Set(), selectedTexts = new Set(), selectedDrawings = new Set();
-    let selectedNodeId = null, selectedSheetId = null, selectedTextId = null, selectedDrawingId = null;
+    let selectedNodes = new Set(), selectedSheets = new Set(), selectedLabels = new Set(), selectedTexts = new Set(), selectedDrawings = new Set();
+    let selectedNodeId = null, selectedSheetId = null, selectedLabelId = null, selectedTextId = null, selectedDrawingId = null;
+
     let inlineEditing = null, editingTextNoteId = null;
 
     let editingNodeId = null, pendingCoords = { x: 0, y: 0 }, chosenColor = DT_COLORS[0], tempModalFiles = [];
@@ -4941,6 +5003,7 @@
             '<button type="button" class="dt-btn" id="dtBtnBack" style="display:none;">⬅ Назад</button>',
             '<button type="button" class="dt-btn dt-btn-primary" id="dtBtnAddFolder">+ Папка</button>',
             '<button type="button" class="dt-btn" id="dtBtnAddSheet">📝 + Лист</button>',
+            '<button type="button" class="dt-btn" id="dtBtnAddLabel"><b>Аа</b> Текст</button>',
             '<button type="button" class="dt-btn" id="dtBtnSelect" title="Выделить группу объектов рамкой">⬚ Выделить</button>',
 
             '<button type="button" class="dt-btn" id="dtBtnDraw">🖍 Маркер</button>',
@@ -4958,6 +5021,14 @@
           '<button type="button" class="dt-btn" id="dtBtnClearGroup" style="padding:3px 8px;">Снять</button>',
         '</div>',
 
+        '<div class="dt-drawing-controls" id="dtLabelControls">',
+          '<span style="font-size:12px; color:var(--dt-muted);">Шрифт:</span>',
+          '<button type="button" class="dt-btn" id="dtLblFontDown" style="padding:3px 8px;" title="Уменьшить шрифт">А−</button>',
+          '<span id="dtLblFontVal" style="font-weight:700; min-width:26px; text-align:center; font-size:12.5px;">28</span>',
+          '<button type="button" class="dt-btn" id="dtLblFontUp" style="padding:3px 8px;" title="Увеличить шрифт">А+</button>',
+          '<div id="dtLabelSwatches" style="display:flex; gap:5px; margin-left:4px;"></div>',
+        '</div>',
+
         '<div class="dt-drawing-controls" id="dtDrawingControls">',
           '<span style="font-size:12px; color:var(--dt-muted);">Цвет:</span>',
           '<div id="dtDrawingSwatches" style="display:flex; gap:5px;"></div>',
@@ -4972,7 +5043,7 @@
               '<marker id="dtArrowheadTemp" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#3b82f6"/></marker>',
             '</defs><g id="dtEdgesGroup"></g><path id="dtTempEdge" class="dt-edge-temp" d="" style="display:none;" marker-end="url(#dtArrowheadTemp)"></path></svg>',
             '<svg class="dt-svg-layer dt-draw-layer"><g id="dtDrawingsGroup"></g><path id="dtTempDrawing" class="dt-drawing-stroke" d="" style="display:none; pointer-events:none;"></path></svg>',
-            '<div id="dtSheetsLayer"></div><div id="dtNodesLayer"></div>',
+            '<div id="dtSheetsLayer"></div><div id="dtLabelsLayer"></div><div id="dtNodesLayer"></div>',
 
           '</div>',
           '<div class="dt-select-box" id="dtSelectBox"></div>',
@@ -5013,6 +5084,9 @@
     const world = document.getElementById('dtWorld');
     const nodesLayer = document.getElementById('dtNodesLayer');
     const sheetsLayer = document.getElementById('dtSheetsLayer');
+    const labelsLayer = document.getElementById('dtLabelsLayer');
+
+
 
     const drawingsGroup = document.getElementById('dtDrawingsGroup');
     const tempDrawing = document.getElementById('dtTempDrawing');
@@ -5057,6 +5131,8 @@
     function enterFolder(folderId) {
       if (connectMode) toggleConnectMode(false);
       if (drawMode) toggleDrawMode(false);
+      if (labelMode) toggleLabelMode(false);
+
       inlineEditing = null; editingTextNoteId = null;
       clearAllSelections();
       state.dtCurrentFolderId = folderId;
@@ -5102,12 +5178,12 @@
     }
 
     function clearAllSelections() {
-      selectedNodes.clear(); selectedSheets.clear(); selectedTexts.clear(); selectedDrawings.clear();
-      selectedNodeId = null; selectedSheetId = null; selectedTextId = null; selectedDrawingId = null;
+      selectedNodes.clear(); selectedSheets.clear(); selectedLabels.clear(); selectedTexts.clear(); selectedDrawings.clear();
+      selectedNodeId = null; selectedSheetId = null; selectedLabelId = null; selectedTextId = null; selectedDrawingId = null;
     }
 
     function updateGroupBar() {
-      const total = selectedNodes.size + selectedSheets.size + selectedTexts.size + selectedDrawings.size;
+      const total = selectedNodes.size + selectedSheets.size + selectedLabels.size + selectedTexts.size + selectedDrawings.size;
       const bar = document.getElementById('dtGroupBar');
       if (!bar) return;
       bar.classList.toggle('open', total > 1 && !drawMode);
@@ -5133,12 +5209,12 @@
           if (el) { el.style.left = s.x + 'px'; el.style.top = s.y + 'px'; }
         }
       });
-      selectedTexts.forEach(id => {
-        const t = state.dtTexts.find(x => x.id === id);
-        if (t) {
-          t.x += dx; t.y += dy; t.updatedAt = now;
-          const el = textsLayer.querySelector('[data-text-id="' + id + '"]');
-          if (el) { el.style.left = t.x + 'px'; el.style.top = t.y + 'px'; }
+      selectedLabels.forEach(id => {
+        const l = state.dtLabels.find(x => x.id === id);
+        if (l) {
+          l.x += dx; l.y += dy; l.updatedAt = now;
+          const el = labelsLayer.querySelector('[data-label-id="' + id + '"]');
+          if (el) { el.style.left = l.x + 'px'; el.style.top = l.y + 'px'; }
         }
       });
       selectedDrawings.forEach(id => {
@@ -5153,8 +5229,14 @@
     }
 
     function updateDrawingControls() {
-
-      const totalSel = selectedNodes.size + selectedSheets.size + selectedTexts.size + selectedDrawings.size;
+      const totalSel = selectedNodes.size + selectedSheets.size + selectedLabels.size + selectedTexts.size + selectedDrawings.size;
+      const lblCtrl = document.getElementById('dtLabelControls');
+      if (lblCtrl) {
+        const showLbl = (Boolean(selectedLabelId) && totalSel <= 1) || labelMode;
+        lblCtrl.classList.toggle('open', showLbl);
+        const curLbl = selectedLabelId ? state.dtLabels.find(x => x.id === selectedLabelId) : null;
+        document.getElementById('dtLblFontVal').textContent = curLbl ? (curLbl.fontSize || 28) : activeLabelFontSize;
+      }
       document.getElementById('dtDrawingControls').classList.toggle('open', (Boolean(selectedDrawingId) && totalSel <= 1) || drawMode);
       document.getElementById('dtBtnDeleteDrawing').style.display = selectedDrawingId ? 'inline-flex' : 'none';
       updateGroupBar();
@@ -5441,8 +5523,175 @@
       });
     }
 
+    function createFreeLabelAt(wx, wy) {
+      const now = nowSynced();
+      const defColor = dtLocalTheme === 'light' ? '#0f172a' : '#f8fafc';
+      const col = activeLabelColor || defColor;
+      const lbl = {
+        id: 'dtlbl_' + now + '_' + Math.random().toString(36).slice(2, 5),
+        parentId: state.dtCurrentFolderId,
+        x: Math.round(wx),
+        y: Math.round(wy - activeLabelFontSize * 0.6),
+        text: '',
+        fontSize: activeLabelFontSize,
+        color: col,
+        updatedAt: now
+      };
+      state.dtLabels.push(lbl);
+      clearAllSelections();
+      selectedLabels.add(lbl.id);
+      selectedLabelId = lbl.id;
+      renderDtAll();
+      commitChange();
+      setTimeout(() => {
+        const el = labelsLayer.querySelector('[data-label-id="' + lbl.id + '"] .dt-free-label-text');
+        if (el) el.focus();
+      }, 20);
+    }
+
+    function renderLabels() {
+      labelsLayer.innerHTML = '';
+      const list = state.dtLabels.filter(l => (l.parentId || null) === state.dtCurrentFolderId);
+      const defColor = dtLocalTheme === 'light' ? '#0f172a' : '#f8fafc';
+      list.forEach(lbl => {
+        const box = document.createElement('div');
+        box.className = 'dt-free-label' + (selectedLabels.has(lbl.id) ? ' selected' : '');
+        box.dataset.labelId = lbl.id;
+        box.style.left = lbl.x + 'px';
+        box.style.top = lbl.y + 'px';
+
+        const ctrl = document.createElement('div');
+        ctrl.className = 'dt-free-label-ctrl';
+        ctrl.innerHTML = '<span class="dt-free-label-drag" title="Переместить надпись">⋮⋮</span><button type="button" class="dt-free-label-del" title="Удалить в Архив">✕</button>';
+
+        const txtEl = document.createElement('div');
+        txtEl.className = 'dt-free-label-text';
+        txtEl.contentEditable = 'true';
+        txtEl.style.fontSize = Math.min(50, Math.max(20, Number(lbl.fontSize || 28))) + 'px';
+        txtEl.style.color = lbl.color || defColor;
+        txtEl.innerText = lbl.text || '';
+
+        const selectThisLabel = () => {
+          if (!selectedLabels.has(lbl.id) || selectedLabels.size > 1) {
+            clearAllSelections();
+            selectedLabels.add(lbl.id);
+            selectedLabelId = lbl.id;
+            updateDrawingControls();
+            nodesLayer.querySelectorAll('.dt-folder-node.selected').forEach(x => x.classList.remove('selected'));
+            sheetsLayer.querySelectorAll('.dt-sheet-card.selected').forEach(x => x.classList.remove('selected'));
+            drawingsGroup.querySelectorAll('.dt-drawing-group.selected').forEach(x => x.classList.remove('selected'));
+            labelsLayer.querySelectorAll('.dt-free-label').forEach(x => x.classList.toggle('selected', x === box));
+          }
+        };
+
+        txtEl.onpointerdown = (e) => { e.stopPropagation(); selectThisLabel(); };
+        txtEl.onmousedown = (e) => e.stopPropagation();
+        txtEl.ontouchstart = (e) => e.stopPropagation();
+        txtEl.ondblclick = (e) => e.stopPropagation();
+        txtEl.onfocus = () => selectThisLabel();
+
+        txtEl.oninput = () => {
+          lbl.text = txtEl.innerText;
+          lbl.updatedAt = nowSynced();
+          commitChange();
+        };
+
+        txtEl.onblur = () => {
+          setTimeout(() => {
+            if (!state.dtLabels.some(x => x.id === lbl.id)) return;
+            if (!(txtEl.innerText || '').trim()) {
+              markDeletedId(lbl.id);
+              state.dtLabels = state.dtLabels.filter(x => x.id !== lbl.id);
+              selectedLabels.delete(lbl.id);
+              if (selectedLabelId === lbl.id) selectedLabelId = null;
+              updateDrawingControls();
+              commitChange(true);
+              box.remove();
+            }
+          }, 150);
+        };
+
+        txtEl.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') { e.preventDefault(); txtEl.blur(); }
+        };
+
+        const dragHandle = ctrl.querySelector('.dt-free-label-drag');
+        dragHandle.onpointerdown = (e) => {
+          if (drawMode) return;
+          e.preventDefault();
+          e.stopPropagation();
+          selectThisLabel();
+          const startScr = { x: e.clientX, y: e.clientY };
+          const wp0 = screenToWorld(e.clientX, e.clientY);
+          const offset = { x: wp0.x - lbl.x, y: wp0.y - lbl.y };
+          let moved = false;
+          try { dragHandle.setPointerCapture(e.pointerId); } catch (err) {}
+
+          const onMove = (ev) => {
+            if (!moved && Math.hypot(ev.clientX - startScr.x, ev.clientY - startScr.y) < 3) return;
+            moved = true;
+            const wp = screenToWorld(ev.clientX, ev.clientY);
+            const dx = (wp.x - offset.x) - lbl.x;
+            const dy = (wp.y - offset.y) - lbl.y;
+            moveSelectedGroupBy(dx, dy);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+            if (moved) commitChange();
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        };
+
+        const delBtn = ctrl.querySelector('.dt-free-label-del');
+        delBtn.onmousedown = (e) => e.preventDefault();
+        delBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const rawTxt = (txtEl.innerText || lbl.text || '').trim();
+          markDeletedId(lbl.id);
+          if (rawTxt) {
+            sendToArchive({
+              kind: 'map',
+              origId: lbl.id,
+              sourceTabId: 'datatree',
+              sourceLabel: 'DataTree (текст на поле)',
+              data: { title: 'Текст на поле DataTree', text: rawTxt }
+            });
+          }
+          state.dtLabels = state.dtLabels.filter(x => x.id !== lbl.id);
+          selectedLabels.delete(lbl.id);
+          if (selectedLabelId === lbl.id) selectedLabelId = null;
+          renderLabels();
+          updateDrawingControls();
+          renderTabs();
+          commitChange(true);
+        };
+
+        box.onpointerdown = (e) => {
+          e.stopPropagation();
+          if (e.shiftKey || e.ctrlKey || e.metaKey) {
+            if (selectedLabels.has(lbl.id)) selectedLabels.delete(lbl.id); else selectedLabels.add(lbl.id);
+            selectedLabelId = selectedLabels.size === 1 ? Array.from(selectedLabels)[0] : null;
+            box.classList.toggle('selected', selectedLabels.has(lbl.id));
+            updateDrawingControls();
+          } else {
+            selectThisLabel();
+          }
+        };
+        box.ondblclick = (e) => e.stopPropagation();
+
+        box.append(ctrl, txtEl);
+        labelsLayer.appendChild(box);
+      });
+    }
 
     function toggleConnectMode(force = null) {
+
       connectMode = force !== null ? force : !connectMode;
       if (connectMode && drawMode) toggleDrawMode(false);
       connectSourceId = null; tempEdge.style.display = 'none';
@@ -5477,12 +5726,15 @@
       });
       state.dtEdges.forEach(e => { if (ids.has(e.from) || ids.has(e.to)) markDeletedId(e.id, now); });
       state.dtSheets.forEach(s => { if (s.parentId && ids.has(s.parentId)) markDeletedId(s.id, now); });
+      state.dtLabels.forEach(l => { if (l.parentId && ids.has(l.parentId)) markDeletedId(l.id, now); });
       state.dtTexts.forEach(t => { if (t.parentId && ids.has(t.parentId)) markDeletedId(t.id, now); });
       state.dtDrawings.forEach(d => { if (d.parentId && ids.has(d.parentId)) markDeletedId(d.id, now); });
 
       state.dtNodes = state.dtNodes.filter(n => !ids.has(n.id));
       state.dtSheets = state.dtSheets.filter(s => !s.parentId || !ids.has(s.parentId));
+      state.dtLabels = state.dtLabels.filter(l => !l.parentId || !ids.has(l.parentId));
       state.dtEdges = state.dtEdges.filter(e => !ids.has(e.from) && !ids.has(e.to));
+
       state.dtTexts = state.dtTexts.filter(t => !t.parentId || !ids.has(t.parentId));
       state.dtDrawings = state.dtDrawings.filter(d => !d.parentId || !ids.has(d.parentId));
 
@@ -5679,7 +5931,8 @@
       renderDtAll(); renderTabs(); commitChange(true);
     }
 
-    function renderDtAll() { renderBreadcrumbs(); renderDrawings(); renderSheets(); renderNodes(); renderEdges(); updateCameraTransform(); updateDrawingControls(); }
+    function renderDtAll() { renderBreadcrumbs(); renderDrawings(); renderSheets(); renderLabels(); renderNodes(); renderEdges(); updateCameraTransform(); updateDrawingControls(); }
+
 
 
     const dSw = document.getElementById('dtDrawingSwatches');
@@ -5712,12 +5965,58 @@
     document.getElementById('dtBtnAddFolder').onclick = () => { const c = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2); openDtModal(null, c.x + (Math.random() - 0.5) * 50, c.y + (Math.random() - 0.5) * 50); };
     document.getElementById('dtBtnAddSheet').onclick = () => { const c = screenToWorld(viewport.getBoundingClientRect().left + viewport.clientWidth / 2, viewport.getBoundingClientRect().top + viewport.clientHeight / 2); createSheetCardAt(c.x + (Math.random() - 0.5) * 40, c.y + (Math.random() - 0.5) * 40); };
 
+    function toggleLabelMode(force = null) {
+      labelMode = force !== null ? force : !labelMode;
+      if (labelMode) {
+        if (drawMode) toggleDrawMode(false);
+        if (connectMode) toggleConnectMode(false);
+        if (selectMode) toggleSelectMode(false);
+      }
+      document.getElementById('dtBtnAddLabel').classList.toggle('dt-btn-active', labelMode);
+      viewport.style.cursor = labelMode ? 'text' : '';
+      updateDrawingControls();
+      hintText.textContent = labelMode ? 'Нажмите в любое место поля, чтобы написать крупный текст' : 'Двойной клик: по папке — войти, по тексту — изменить';
+    }
+    document.getElementById('dtBtnAddLabel').onclick = () => toggleLabelMode();
+
+    const lblSwatches = document.getElementById('dtLabelSwatches');
+    ['#f8fafc', '#0f172a', '#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'].forEach(c => {
+      const sw = document.createElement('div');
+      sw.className = 'dt-mini-swatch';
+      sw.style.backgroundColor = c;
+      sw.onclick = () => {
+        activeLabelColor = c;
+        if (selectedLabelId) {
+          const lbl = state.dtLabels.find(x => x.id === selectedLabelId);
+          if (lbl) { lbl.color = c; lbl.updatedAt = nowSynced(); renderLabels(); commitChange(); }
+        }
+      };
+      lblSwatches.appendChild(sw);
+    });
+
+    const changeLabelFontSize = (delta) => {
+      const curLbl = selectedLabelId ? state.dtLabels.find(x => x.id === selectedLabelId) : null;
+      const baseSize = curLbl ? Number(curLbl.fontSize || 28) : activeLabelFontSize;
+      const nextSize = Math.min(50, Math.max(20, baseSize + delta));
+      activeLabelFontSize = nextSize;
+      if (curLbl) {
+        curLbl.fontSize = nextSize;
+        curLbl.updatedAt = nowSynced();
+        renderLabels();
+        commitChange();
+      }
+      updateDrawingControls();
+    };
+    document.getElementById('dtLblFontDown').onclick = () => changeLabelFontSize(-4);
+    document.getElementById('dtLblFontUp').onclick = () => changeLabelFontSize(4);
+
     const selectBoxEl = document.getElementById('dtSelectBox');
     function toggleSelectMode(force = null) {
       selectMode = force !== null ? force : !selectMode;
       if (selectMode) {
         if (drawMode) toggleDrawMode(false);
         if (connectMode) toggleConnectMode(false);
+        if (labelMode) toggleLabelMode(false);
       }
       isMarqueeSelecting = false;
       if (selectBoxEl) selectBoxEl.style.display = 'none';
@@ -5726,11 +6025,11 @@
     }
     document.getElementById('dtBtnSelect').onclick = () => toggleSelectMode();
     document.getElementById('dtBtnClearGroup').onclick = () => {
-      clearAllSelections(); updateDrawingControls(); renderNodes(); renderSheets(); renderDrawings();
+      clearAllSelections(); updateDrawingControls(); renderNodes(); renderSheets(); renderLabels(); renderDrawings();
     };
 
     document.getElementById('dtBtnDeleteGroup').onclick = async () => {
-      const total = selectedNodes.size + selectedSheets.size + selectedTexts.size + selectedDrawings.size;
+      const total = selectedNodes.size + selectedSheets.size + selectedLabels.size + selectedTexts.size + selectedDrawings.size;
       if (!total || !await uiConfirm('Удалить выбранные объекты (' + total + ' шт.)?', 'Групповое удаление', 'Удалить', 'Отмена', true)) return;
       Array.from(selectedNodes).forEach(id => { if (state.dtNodes.some(n => n.id === id)) deleteNodeRecursive(id); });
       const now = nowSynced();
@@ -5742,6 +6041,14 @@
         markDeletedId(id, now);
       });
       state.dtSheets = state.dtSheets.filter(s => !selectedSheets.has(s.id));
+      selectedLabels.forEach(id => {
+        const lbl = state.dtLabels.find(x => x.id === id);
+        if (lbl && (lbl.text || '').trim()) {
+          sendToArchive({ kind: 'map', origId: lbl.id, sourceTabId: 'datatree', sourceLabel: 'DataTree (текст на поле)', data: { title: 'Текст на поле DataTree', text: lbl.text || '' } });
+        }
+        markDeletedId(id, now);
+      });
+      state.dtLabels = state.dtLabels.filter(l => !selectedLabels.has(l.id));
       selectedTexts.forEach(id => markDeletedId(id, now));
       state.dtTexts = state.dtTexts.filter(t => !selectedTexts.has(t.id));
       selectedDrawings.forEach(id => markDeletedId(id, now));
@@ -5786,20 +6093,26 @@
         tempDrawing.style.display = 'block'; tempDrawing.setAttribute('stroke', activeMarkerColor); tempDrawing.setAttribute('d', pointsToSvgPath(currentStrokePoints));
         return;
       }
-      if (e.target.closest('.dt-folder-node') || e.target.closest('.dt-sheet-card') || e.target.closest('.dt-text-note') || e.target.closest('.dt-drawing-group') || e.target.closest('.dt-edge-path')) return;
+      if (e.target.closest('.dt-folder-node') || e.target.closest('.dt-sheet-card') || e.target.closest('.dt-free-label') || e.target.closest('.dt-text-note') || e.target.closest('.dt-drawing-group') || e.target.closest('.dt-edge-path')) return;
+      if (labelMode) {
+        const wp = screenToWorld(e.clientX, e.clientY);
+        createFreeLabelAt(wp.x, wp.y);
+        toggleLabelMode(false);
+        return;
+      }
       if (selectMode || e.shiftKey) {
         const rect = viewport.getBoundingClientRect();
         isMarqueeSelecting = true;
         marqueeStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
         if (!e.shiftKey) clearAllSelections();
-        updateDrawingControls(); renderNodes(); renderSheets(); renderTexts(); renderDrawings();
+        updateDrawingControls(); renderNodes(); renderSheets(); renderLabels(); renderDrawings();
         selectBoxEl.style.left = marqueeStart.x + 'px'; selectBoxEl.style.top = marqueeStart.y + 'px';
         selectBoxEl.style.width = '0px'; selectBoxEl.style.height = '0px'; selectBoxEl.style.display = 'block';
         return;
       }
       const cam = getCurrentCamera(); isPanning = true; panStart = { x: e.clientX - cam.x, y: e.clientY - cam.y }; viewport.classList.add('grabbing');
-      if (selectedNodes.size || selectedSheets.size || selectedTexts.size || selectedDrawings.size || selectedNodeId || selectedSheetId || selectedTextId || selectedDrawingId) {
-        clearAllSelections(); updateDrawingControls(); renderNodes(); renderSheets(); renderDrawings();
+      if (selectedNodes.size || selectedSheets.size || selectedLabels.size || selectedTexts.size || selectedDrawings.size || selectedNodeId || selectedSheetId || selectedLabelId || selectedTextId || selectedDrawingId) {
+        clearAllSelections(); updateDrawingControls(); renderNodes(); renderSheets(); renderLabels(); renderDrawings();
       }
 
     };
@@ -5835,15 +6148,17 @@
         const inBox = (x, y) => x >= p1.x && x <= p2.x && y >= p1.y && y <= p2.y;
         state.dtNodes.filter(n => (n.parentId || null) === state.dtCurrentFolderId && inBox(n.x, n.y)).forEach(n => selectedNodes.add(n.id));
         state.dtSheets.filter(s => (s.parentId || null) === state.dtCurrentFolderId && inBox(s.x + (s.w || 250) / 2, s.y + (s.h || 185) / 2)).forEach(s => selectedSheets.add(s.id));
+        state.dtLabels.filter(l => (l.parentId || null) === state.dtCurrentFolderId && inBox(l.x + 30, l.y + 15)).forEach(l => selectedLabels.add(l.id));
 
         state.dtTexts.filter(t => (t.parentId || null) === state.dtCurrentFolderId && inBox(t.x, t.y)).forEach(t => selectedTexts.add(t.id));
         state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId && (d.points || []).some(pt => inBox(pt.x + (d.x || 0), pt.y + (d.y || 0)))).forEach(d => selectedDrawings.add(d.id));
-        selectedNodeId = selectedNodes.size === 1 && !selectedSheets.size && !selectedTexts.size && !selectedDrawings.size ? Array.from(selectedNodes)[0] : null;
-        selectedSheetId = selectedSheets.size === 1 && !selectedNodes.size && !selectedTexts.size && !selectedDrawings.size ? Array.from(selectedSheets)[0] : null;
-        selectedTextId = selectedTexts.size === 1 && !selectedNodes.size && !selectedSheets.size && !selectedDrawings.size ? Array.from(selectedTexts)[0] : null;
-        selectedDrawingId = selectedDrawings.size === 1 && !selectedNodes.size && !selectedSheets.size && !selectedTexts.size ? Array.from(selectedDrawings)[0] : null;
+        selectedNodeId = selectedNodes.size === 1 && !selectedSheets.size && !selectedLabels.size && !selectedTexts.size && !selectedDrawings.size ? Array.from(selectedNodes)[0] : null;
+        selectedSheetId = selectedSheets.size === 1 && !selectedNodes.size && !selectedLabels.size && !selectedTexts.size && !selectedDrawings.size ? Array.from(selectedSheets)[0] : null;
+        selectedLabelId = selectedLabels.size === 1 && !selectedNodes.size && !selectedSheets.size && !selectedTexts.size && !selectedDrawings.size ? Array.from(selectedLabels)[0] : null;
+        selectedTextId = selectedTexts.size === 1 && !selectedNodes.size && !selectedSheets.size && !selectedLabels.size && !selectedDrawings.size ? Array.from(selectedTexts)[0] : null;
+        selectedDrawingId = selectedDrawings.size === 1 && !selectedNodes.size && !selectedSheets.size && !selectedLabels.size && !selectedTexts.size ? Array.from(selectedDrawings)[0] : null;
         if (selectMode) toggleSelectMode(false);
-        updateDrawingControls(); renderNodes(); renderSheets(); renderDrawings();
+        updateDrawingControls(); renderNodes(); renderSheets(); renderLabels(); renderDrawings();
         return;
 
       }
@@ -5897,11 +6212,14 @@
     document.getElementById('dtZoomFit').onclick = () => {
       const nodes = state.dtNodes.filter(n => (n.parentId || null) === state.dtCurrentFolderId);
       const sheets = state.dtSheets.filter(s => (s.parentId || null) === state.dtCurrentFolderId);
+      const labels = state.dtLabels.filter(l => (l.parentId || null) === state.dtCurrentFolderId);
       const texts = state.dtTexts.filter(t => (t.parentId || null) === state.dtCurrentFolderId);
       const draws = state.dtDrawings.filter(d => (d.parentId || null) === state.dtCurrentFolderId);
       const xs = [], ys = [];
       nodes.forEach(n => { xs.push(n.x - 100, n.x + 100); ys.push(n.y - 70, n.y + 90); });
       sheets.forEach(s => { xs.push(s.x, s.x + (s.w || 250)); ys.push(s.y, s.y + (s.h || 185)); });
+      labels.forEach(l => { xs.push(l.x, l.x + 160); ys.push(l.y, l.y + 50); });
+
 
       texts.forEach(t => { xs.push(t.x - 120, t.x + 120); ys.push(t.y - 40, t.y + 40); });
       draws.forEach(d => (d.points || []).forEach(p => { xs.push(p.x + (d.x || 0)); ys.push(p.y + (d.y || 0)); }));
@@ -5920,7 +6238,7 @@
 
 
     document.getElementById('dtBtnExport').onclick = () => {
-      const pack = { nodes: state.dtNodes, sheets: state.dtSheets, edges: state.dtEdges, texts: state.dtTexts, drawings: state.dtDrawings };
+      const pack = { nodes: state.dtNodes, sheets: state.dtSheets, labels: state.dtLabels, edges: state.dtEdges, texts: state.dtTexts, drawings: state.dtDrawings };
       const u = URL.createObjectURL(new Blob([JSON.stringify(pack)], { type: 'application/json' }));
       const a = document.createElement('a'); a.href = u; a.download = 'datatree-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
       setTimeout(() => URL.revokeObjectURL(u), 5000);
@@ -5937,10 +6255,11 @@
             const now = nowSynced();
             imp.nodes.forEach(n => { if (n && n.id) { unmarkDeletedId(n.id); n.updatedAt = now; } });
             (imp.sheets || []).forEach(s => { if (s && s.id) { unmarkDeletedId(s.id); s.updatedAt = now; } });
+            (imp.labels || []).forEach(l => { if (l && l.id) { unmarkDeletedId(l.id); l.updatedAt = now; } });
             imp.edges.forEach(ed => { if (ed && ed.id) { unmarkDeletedId(ed.id); ed.updatedAt = now; } });
             (imp.texts || []).forEach(t => { if (t && t.id) { unmarkDeletedId(t.id); t.updatedAt = now; } });
             (imp.drawings || []).forEach(d => { if (d && d.id) { unmarkDeletedId(d.id); d.updatedAt = now; } });
-            state.dtNodes = imp.nodes; state.dtSheets = imp.sheets || []; state.dtEdges = imp.edges; state.dtTexts = imp.texts || []; state.dtDrawings = imp.drawings || []; state.dtCurrentFolderId = null;
+            state.dtNodes = imp.nodes; state.dtSheets = imp.sheets || []; state.dtLabels = imp.labels || []; state.dtEdges = imp.edges; state.dtTexts = imp.texts || []; state.dtDrawings = imp.drawings || []; state.dtCurrentFolderId = null;
 
             renderDtAll(); renderTabs(); commitChange(true);
             await uiAlert('Структура DataTree успешно загружена.', 'Импорт JSON');
@@ -6120,12 +6439,20 @@
           }
           markDeletedId(s.id, now);
         });
+        (state.dtLabels || []).forEach(l => {
+          if ((l.text || '').trim()) {
+            sendToArchive({ kind: 'map', origId: l.id, sourceTabId: 'datatree', sourceLabel: 'DataTree (текст на поле)', data: { title: 'Текст на поле DataTree', text: l.text || '' } });
+          }
+          markDeletedId(l.id, now);
+        });
         (state.dtEdges || []).forEach(e => markDeletedId(e.id, now));
         (state.dtTexts || []).forEach(t => markDeletedId(t.id, now));
         (state.dtDrawings || []).forEach(d => markDeletedId(d.id, now));
         state.dtNodes = [];
         state.dtSheets = [];
+        state.dtLabels = [];
         state.dtEdges = [];
+
         state.dtTexts = [];
         state.dtDrawings = [];
 
