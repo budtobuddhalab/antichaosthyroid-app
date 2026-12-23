@@ -726,15 +726,18 @@
   .dt-sheet-mini-btn.del:hover { background: var(--dt-danger); color: #fff; border-color: var(--dt-danger); }
   .dt-sheet-body {
     flex: 1; width: 100%; border: none; background: transparent; color: #1e293b;
-    padding: 8px 10px 16px 10px; font-size: 13.5px; line-height: 1.42; resize: none; outline: none;
+    padding: 8px 10px 20px 10px; font-size: 13.5px; line-height: 1.42; resize: none; outline: none;
+    overflow: hidden;
     font-family: inherit; user-select: text; -webkit-user-select: text; cursor: text;
   }
   .dt-sheet-body::placeholder { color: rgba(15, 23, 42, 0.45); }
   .dt-sheet-resize {
-    position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px;
-    display: flex; align-items: center; justify-content: center; font-size: 12px;
-    color: rgba(15, 23, 42, 0.45); cursor: nwse-resize; user-select: none; touch-action: none;
+    position: absolute; right: 0; bottom: 0; width: 24px; height: 24px;
+    display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;
+    color: rgba(15, 23, 42, 0.65); background: rgba(15, 23, 42, 0.06); border-radius: 8px 0 10px 0;
+    cursor: nwse-resize; user-select: none; touch-action: none; z-index: 5;
   }
+
   .dt-sheet-resize:hover { color: #0f172a; }
 
   /* Свободный крупный текст прямо по полю DataTree (размер 20–50) */
@@ -5391,6 +5394,16 @@
         });
 
 
+        const autoFitSheetHeight = () => {
+          const headH = headEl ? headEl.offsetHeight : 34;
+          const neededH = headH + bodyTa.scrollHeight;
+          if (neededH > (sheet.h || 185)) {
+            sheet.h = Math.round(neededH);
+            card.style.height = sheet.h + 'px';
+          }
+        };
+        setTimeout(autoFitSheetHeight, 0);
+
         titleInp.oninput = () => {
           sheet.title = titleInp.value;
           sheet.updatedAt = nowSynced();
@@ -5399,6 +5412,7 @@
         bodyTa.oninput = () => {
           sheet.text = bodyTa.value;
           sheet.updatedAt = nowSynced();
+          autoFitSheetHeight();
           commitChange();
         };
 
@@ -5445,7 +5459,9 @@
             hasResized = true;
             const z = getCurrentCamera().zoom || 1;
             sheet.w = Math.max(170, Math.round(resOrig.w + (ev.clientX - resStart.x) / z));
-            sheet.h = Math.max(120, Math.round(resOrig.h + (ev.clientY - resStart.y) / z));
+            const headH = headEl ? headEl.offsetHeight : 34;
+            const minHByText = Math.max(120, headH + bodyTa.scrollHeight);
+            sheet.h = Math.max(minHByText, Math.round(resOrig.h + (ev.clientY - resStart.y) / z));
             card.style.width = sheet.w + 'px';
             card.style.height = sheet.h + 'px';
           };
@@ -5804,13 +5820,43 @@
         }
         if (isEdDesc) {
           const ta = el.querySelector('textarea'); ta.value = node.desc || '';
+          const autoGrowCaption = () => {
+            ta.style.height = 'auto';
+            ta.style.height = Math.max(54, ta.scrollHeight + 4) + 'px';
+          };
           ta.onpointerdown = (e) => e.stopPropagation();
-          ta.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finishInl('desc', ta.value, true); } else if (e.key === 'Escape') finishInl('desc', node.desc || '', false); };
+          ta.onmousedown = (e) => e.stopPropagation();
+          ta.ontouchstart = (e) => e.stopPropagation();
+          ta.onclick = (e) => e.stopPropagation();
+          ta.oninput = () => {
+            node.desc = ta.value;
+            node.updatedAt = nowSynced();
+            autoGrowCaption();
+            commitChange();
+          };
+          ta.onkeydown = (e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') finishInl('desc', node.desc || '', false);
+          };
           ta.onblur = () => finishInl('desc', ta.value, true);
-          setTimeout(() => { ta.focus(); ta.select(); }, 0);
+          setTimeout(() => {
+            autoGrowCaption();
+            ta.focus();
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+          }, 0);
         } else {
           const cEl = el.querySelector('.dt-folder-caption'); cEl.textContent = node.desc || '+ добавить подпись';
-          cEl.ondblclick = (e) => { e.stopPropagation(); if (!connectMode && !drawMode) { inlineEditing = { nodeId: node.id, field: 'desc' }; selectedNodeId = node.id; renderNodes(); } };
+          const openDescEdit = (e) => {
+            e.stopPropagation();
+            if (!connectMode && !drawMode) {
+              inlineEditing = { nodeId: node.id, field: 'desc' };
+              selectedNodeId = node.id;
+              renderNodes();
+            }
+          };
+          cEl.onpointerdown = (e) => e.stopPropagation();
+          cEl.onclick = openDescEdit;
+          cEl.ondblclick = openDescEdit;
         }
 
 
